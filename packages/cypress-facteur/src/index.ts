@@ -20,6 +20,15 @@ export type FacteurWaitCriteria = Omit<WaitCriteria, 'inbox' | 'sentTo'> & {
     timeout?: number
 }
 
+export type FacteurAuthenticatorCodeOptions = {
+    /** The slug of the workspace that keeps the authenticator. Defaults to `FACTEUR_WORKSPACE`. */
+    workspace?: string
+    /** How long the code must still be accepted, in milliseconds. Default 5000. */
+    minValidityMs?: number
+    /** A code typed without this command, never to be given back. */
+    usedCode?: string
+}
+
 declare global {
     // eslint-disable-next-line @typescript-eslint/no-namespace
     namespace Cypress {
@@ -34,11 +43,19 @@ declare global {
             facteurMessages(): Chainable<MessagePage>
             /** Deletes the inbox this run opened. An inbox named by `FACTEUR_INBOX` is kept. */
             facteurPurge(): Chainable<null>
+            /**
+             * A code to type now, from an authenticator Facteur keeps in a workspace (`FACTEUR_WORKSPACE` by default): the
+             * current one when it has five seconds left and was not handed out before in this run, otherwise the next one,
+             * once its window opens.
+             */
+            facteurAuthenticatorCode(id: string, options?: FacteurAuthenticatorCodeOptions): Chainable<string>
         }
     }
 }
 
 const DEFAULT_WAIT_MS = 30_000
+/** A code waits at most for the next window: 60 seconds for the longest period, and the margin of a task. */
+const AUTHENTICATOR_TASK_MS = 90_000
 /** Left to `cy.task` after the wait, for the round trip and the read of the message. */
 const TASK_MARGIN_MS = 20_000
 
@@ -48,7 +65,7 @@ function currentTag(): string {
     return tagFor({ file: Cypress.spec?.relative ?? '', titlePath: test.titlePath?.length ? test.titlePath : [test.title], retry: Cypress.currentRetry ?? 0, runId: String(Cypress.expose('FACTEUR_RUN') ?? '') })
 }
 
-/** Adds the four commands to Cypress. Runs on import; exported so that a support file can say it out loud. */
+/** Adds the commands to Cypress. Runs on import; exported so that a support file can say it out loud. */
 export function registerFacteurCommands(): void {
     Cypress.Commands.add('facteurAddress', (local = 'test') =>
         cy.task<{ id: string; domain: string | null }>(TASKS.inbox, null, { log: false }).then((inbox) => {
@@ -70,6 +87,10 @@ export function registerFacteurCommands(): void {
     Cypress.Commands.add('facteurMessages', () => cy.task(TASKS.messages, null, { log: false }))
 
     Cypress.Commands.add('facteurPurge', () => cy.task(TASKS.purge, null, { log: false }))
+
+    Cypress.Commands.add('facteurAuthenticatorCode', (id: string, options: FacteurAuthenticatorCodeOptions = {}) =>
+        cy.task<string>(TASKS.authenticatorCode, { id, ...options }, { timeout: AUTHENTICATOR_TASK_MS, log: false }),
+    )
 }
 
 // Node can import this file too (the pack check imports every package by its exports): only a browser has `Cypress`.

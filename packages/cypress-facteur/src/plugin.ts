@@ -20,6 +20,8 @@ export { TASKS }
 export type WaitTaskArguments = { tag: string; criteria?: WaitCriteria; timeout?: number }
 export type WaitTaskAnswer = { message: Message } | { timedOut: TimedOut }
 
+export type AuthenticatorCodeTaskArguments = { id: string; workspace?: string; minValidityMs?: number; usedCode?: string }
+
 /**
  * Registers the tasks and returns the config with the key taken out of it.
  *
@@ -92,6 +94,15 @@ export function facteurTasks(on: Cypress.PluginEvents, config: Cypress.PluginCon
         async [TASKS.messages]() {
             const one = await inbox()
             return facteur().inboxes.messages(one.id as string, { limit: 20 })
+        },
+
+        // A code to type now, through the one client of the run: a code it handed out is never handed out again, so a
+        // test that enrols and then signs in gets two different codes. The wait for the next window happens here, in Node.
+        async [TASKS.authenticatorCode]({ id, workspace: named = workspace, ...fresh }: AuthenticatorCodeTaskArguments): Promise<string> {
+            if (!named) {
+                throw new Error('An authenticator belongs to a workspace. Set FACTEUR_WORKSPACE to its slug, or pass `workspace` to cy.facteurAuthenticatorCode().')
+            }
+            return facteur().authenticators.freshCode(named, id, fresh)
         },
 
         // Deletes the inbox, and only one this run opened: a suite that names `FACTEUR_INBOX` keeps its inbox.

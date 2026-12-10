@@ -1,13 +1,17 @@
 import { createClient, createConfig } from './generated/client/index.js'
 import type { Client } from './generated/client/index.js'
 import {
+    createAuthenticator,
     createExtractor,
     createInbox,
+    deleteAuthenticator,
     deleteExtractor,
     deleteInbox,
     downloadAttachment,
+    getAuthenticatorCode,
     getMessage,
     getWorkspace,
+    listAuthenticators,
     listExtractors,
     listInboxes,
     listInboxMessages,
@@ -19,6 +23,9 @@ import {
     updateInbox,
 } from './generated/sdk.gen.js'
 import type {
+    Authenticator,
+    AuthenticatorCode,
+    AuthenticatorCreateAuthenticatorRequest,
     Extractor,
     ExtractorCreateExtractorRequest,
     ExtractorSuggestions,
@@ -58,6 +65,18 @@ const SINCE_MARGIN_MS = 60_000
 /** What `waitFor` waits on a 429 that carries no `Retry-After`. */
 const RATE_LIMITED_PAUSE_MS = 1_000
 
+/**
+ * What `authenticators.freshCode` wants left of a code before it hands it out: the time to type it, submit the form and
+ * have the server check it. Less than that, and it waits for the next code.
+ */
+const DEFAULT_MIN_VALIDITY_MS = 5_000
+
+/**
+ * What `authenticators.freshCode` waits past the start of the next window: the clock of this machine can run a little
+ * ahead of the server's, and a code typed before its window opens is refused.
+ */
+const NEXT_WINDOW_MARGIN_MS = 1_000
+
 export type FacteurOptions = {
     /** Defaults to `FACTEUR_API_KEY`. */
     apiKey?: string
@@ -79,6 +98,18 @@ export type WaitForCriteria = WaitCriteria & { timeout?: number }
 export type CreateInboxInput = InboxCreateInboxRequest & {
     /** The slug of the workspace. Without it, the default workspace is looked up (needs `org:read`). */
     workspace?: string
+}
+
+/** What `authenticators.freshCode` takes. */
+export type FreshCodeOptions = {
+    /** How long the code must still be accepted, in milliseconds. Default 5000. */
+    minValidityMs?: number
+    /**
+     * A code already typed, elsewhere than through this client. Most services refuse a code a second time, so when the
+     * current code is this one, the next code is returned once its window opens. The codes this client handed out are
+     * skipped without being named.
+     */
+    usedCode?: string
 }
 
 type CallResult<T> = { data?: T; error?: unknown; response?: Response }
@@ -105,6 +136,17 @@ export class Facteur {
         test: (inbox: string, body: ExtractorTrialTryExtractorRequest) => Promise<ExtractorTrial>
         suggest: (inbox: string, body: ExtractorSuggestionsSuggestExtractorsRequest) => Promise<ExtractorSuggestions>
     }
+    /**
+     * The authenticators of a workspace: the secret of a two-factor enrolment, kept by Facteur, and the codes it makes
+     * (TOTP, RFC 6238). The secret is never sent back. Reading a code needs `ws:read`, the rest `ws:write`.
+     */
+    readonly authenticators: {
+        list: (workspace: string) => Promise<Authenticator[]>
+        create: (workspace: string, authenticator: AuthenticatorCreateAuthenticatorRequest) => Promise<Authenticator>
+        delete: (workspace: string, id: string) => Promise<void>
+        code: (workspace: string, id: string) => Promise<AuthenticatorCode>
+        freshCode: (workspace: string, id: string, options?: FreshCodeOptions) => Promise<string>
+    }
     /** Reading the workspaces the key reaches. Listing needs `org:read`. */
     readonly workspaces: {
         list: () => Promise<Workspace[]>
@@ -117,6 +159,8 @@ export class Facteur {
     readonly #pollIntervalMs: number
     readonly #sleep: (ms: number) => Promise<void>
     #defaultWorkspace: string | null = null
+    /** The last code `authenticators.freshCode` handed out, per authenticator: it is never handed out twice. */
+    readonly #handedOut = new Map<string, string>()
 
     constructor(options: FacteurOptions = {}) {
         const apiKey = options.apiKey ?? process.env.FACTEUR_API_KEY
@@ -185,6 +229,27 @@ export class Facteur {
                     '/inboxes/{inboxId}/extractors/suggestions',
                     suggestExtractors({ client: this.#client, path: { inboxId: inbox }, body, signal: this.#signal() }),
                 ),
+        }
+
+        this.authenticators = {
+            list: async (workspace) =>
+                (await this.#call(
+                    '/workspaces/{slug}/authenticators',
+                    listAuthenticators({ client: this.#client, path: { slug: workspace }, signal: this.#signal() }),
+                )) ?? [],
+            create: (workspace, authenticator) =>
+                this.#call(
+                    '/workspaces/{slug}/authenticators',
+                    createAuthenticator({ client: this.#client, path: { slug: workspace }, body: authenticator, signal: this.#signal() }),
+                ),
+            delete: async (workspace, id) => {
+                await this.#call(
+                    '/workspaces/{slug}/authenticators/{authenticatorId}',
+                    deleteAuthenticator({ client: this.#client, path: { slug: workspace, authenticatorId: id }, signal: this.#signal() }),
+                )
+            },
+            code: (workspace, id) => this.#authenticatorCode(workspace, id),
+            freshCode: (workspace, id, options) => this.#freshCode(workspace, id, options),
         }
 
         this.workspaces = {
@@ -260,6 +325,42 @@ export class Facteur {
         }
         this.#defaultWorkspace = chosen.slug
         return chosen.slug
+    }
+
+    #authenticatorCode(workspace: string, id: string): Promise<AuthenticatorCode> {
+        return this.#call(
+            '/workspaces/{slug}/authenticators/{authenticatorId}/code',
+            getAuthenticatorCode({ client: this.#client, path: { slug: workspace, authenticatorId: id }, signal: this.#signal() }),
+        )
+    }
+
+    /**
+     * A code a test can type now. The current code when it is still accepted for `minValidityMs` and was not typed
+     * already; otherwise the next code, after waiting for its window to open (one second more, for the clocks). A code
+     * counts as typed when it is `usedCode`, or when this client handed it out before: most services refuse a code the
+     * second time, and a test that enrols and then signs in within 30 seconds needs two different codes. The API answers
+     * both codes in one call, so the wait costs no second request.
+     */
+    async #freshCode(workspace: string, id: string, options: FreshCodeOptions = {}): Promise<string> {
+        const { minValidityMs = DEFAULT_MIN_VALIDITY_MS, usedCode } = options
+        const key = `${workspace}/${id}`
+        const typed = new Set([usedCode, this.#handedOut.get(key)].filter((one): one is string => Boolean(one)))
+        const handOut = (code: string): string => {
+            this.#handedOut.set(key, code)
+            return code
+        }
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const read = await this.#authenticatorCode(workspace, id)
+            const left = Date.parse(read.expiresAt ?? '') - Date.now()
+            if (read.code && !typed.has(read.code) && left >= minValidityMs) return handOut(read.code)
+
+            await this.#sleep(Math.max(0, Date.parse(read.nextValidFrom ?? '') - Date.now()) + NEXT_WINDOW_MARGIN_MS)
+            if (read.nextCode && !typed.has(read.nextCode)) return handOut(read.nextCode)
+        }
+        throw new FacteurError('The authenticator gave a code already typed three windows in a row. Check that `usedCode` is the code that was typed.', {
+            code: 'AUTHENTICATOR_CODE_UNCHANGED',
+        })
     }
 
     /** One search: the API answers at once with what matches now. */

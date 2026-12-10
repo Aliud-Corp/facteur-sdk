@@ -7,13 +7,26 @@ afterEach(() => {
 })
 
 describe('registerFacteurCommands', () => {
-    it('registers the five commands', () => {
+    it('registers the six commands', () => {
         const add = vi.fn()
         vi.stubGlobal('Cypress', { Commands: { add } })
 
         registerFacteurCommands()
 
-        expect(add.mock.calls.map((call) => call[0]).sort()).toEqual(['facteurAddress', 'facteurInbox', 'facteurMessages', 'facteurPurge', 'facteurWaitFor'])
+        expect(add.mock.calls.map((call) => call[0]).sort()).toEqual(['facteurAddress', 'facteurAuthenticatorCode', 'facteurInbox', 'facteurMessages', 'facteurPurge', 'facteurWaitFor'])
+    })
+
+    it('reads the code of an authenticator through its task, with time to wait for the next window', () => {
+        const add = vi.fn()
+        const task = vi.fn(() => 'chain')
+        vi.stubGlobal('Cypress', { Commands: { add } })
+        vi.stubGlobal('cy', { task })
+
+        registerFacteurCommands()
+        const command = add.mock.calls.find((call) => call[0] === 'facteurAuthenticatorCode')?.[1] as (id: string, options?: object) => unknown
+
+        expect(command('a1', { workspace: 'staging' })).toBe('chain')
+        expect(task).toHaveBeenCalledWith(TASKS.authenticatorCode, { id: 'a1', workspace: 'staging' }, { timeout: 90_000, log: false })
     })
 
     it('answers cy.facteurInbox() with the inbox task, quietly', () => {

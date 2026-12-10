@@ -6,6 +6,7 @@ const sdk = vi.hoisted(() => ({
     remove: vi.fn(async () => undefined),
     get: vi.fn(),
     waitFor: vi.fn(),
+    freshCode: vi.fn(async () => '123456'),
     options: [] as unknown[],
 }))
 
@@ -14,6 +15,7 @@ vi.mock('@facteur-eu/sdk', async (original) => {
     class Facteur {
         inboxes = { list: sdk.list, create: sdk.create, delete: sdk.remove, messages: vi.fn() }
         messages = { waitFor: sdk.waitFor, get: sdk.get }
+        authenticators = { freshCode: sdk.freshCode }
         constructor(options: unknown) {
             sdk.options.push(options)
         }
@@ -38,6 +40,33 @@ beforeEach(() => {
     sdk.options.length = 0
     delete process.env.FACTEUR_API_KEY
     delete process.env.FACTEUR_INBOX
+    delete process.env.FACTEUR_WORKSPACE
+})
+
+describe('the code of an authenticator', () => {
+    it('asks the SDK for a fresh code in FACTEUR_WORKSPACE, in Node, and opens no inbox', async () => {
+        const { tasks } = register({ FACTEUR_API_KEY: 'fk_secret', FACTEUR_WORKSPACE: 'staging' })
+
+        expect(await tasks[TASKS.authenticatorCode]?.({ id: 'a1' })).toBe('123456')
+        expect(sdk.freshCode).toHaveBeenCalledWith('staging', 'a1', {})
+        expect(sdk.list).not.toHaveBeenCalled()
+        expect(sdk.create).not.toHaveBeenCalled()
+    })
+
+    it('takes another workspace and the options of a fresh code', async () => {
+        const { tasks } = register({ FACTEUR_API_KEY: 'fk_secret', FACTEUR_WORKSPACE: 'staging' })
+
+        await tasks[TASKS.authenticatorCode]?.({ id: 'a1', workspace: 'other', minValidityMs: 10_000, usedCode: '000111' })
+
+        expect(sdk.freshCode).toHaveBeenCalledWith('other', 'a1', { minValidityMs: 10_000, usedCode: '000111' })
+    })
+
+    it('says how to name the workspace when none is set', async () => {
+        const { tasks } = register({ FACTEUR_API_KEY: 'fk_secret' })
+
+        await expect(tasks[TASKS.authenticatorCode]?.({ id: 'a1' })).rejects.toThrow(/FACTEUR_WORKSPACE/)
+        expect(sdk.freshCode).not.toHaveBeenCalled()
+    })
 })
 
 describe('facteurTasks', () => {

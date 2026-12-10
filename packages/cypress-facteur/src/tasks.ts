@@ -4,4 +4,5 @@ export const TASKS = {
     waitFor: 'facteur:waitFor',
     messages: 'facteur:messages',
     purge: 'facteur:purge',
+    authenticatorCode: 'facteur:authenticatorCode',
 } as const

@@ -1,6 +1,6 @@
 {
     "name": "cypress-facteur",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "description": "Receive email in your Cypress tests: an address for each test, and a command that waits for the mail. The API key stays in Node, out of the browser.",
     "license": "MIT",
     "type": "module",
@@ -52,7 +52,7 @@
         "test": "vitest run --passWithNoTests"
     },
     "dependencies": {
-        "@facteur-eu/sdk": "^3.0.0"
+        "@facteur-eu/sdk": "^3.1.0"
     },
     "peerDependencies": {
         "cypress": ">=16.1.1 <17"
@@ -68,6 +68,6 @@
         "vitest": "4.1.12"
     },
     "overrides": {
-        "minimatch": "11.0.8"
+        "minimatch": "11.0.10"
     }
 }

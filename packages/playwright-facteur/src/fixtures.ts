@@ -2,6 +2,8 @@ import { Facteur, addressFor } from '@facteur-eu/sdk'
 import type { Inbox, Message, MessagePage, WaitCriteria } from '@facteur-eu/sdk'
 import { test as base } from '@playwright/test'
 import type { TestInfo } from '@playwright/test'
+import { authenticatorsOf } from './authenticator.js'
+import type { TestAuthenticators } from './authenticator.js'
 import { reportAttachments } from './report.js'
 import { tagFor } from './tag.js'
 import { boundedWait } from './wait.js'
@@ -31,7 +33,7 @@ export type TestInbox = {
     messages: () => Promise<MessagePage>
 }
 
-type TestFixtures = { inbox: TestInbox }
+type TestFixtures = { inbox: TestInbox; authenticators: TestAuthenticators }
 type WorkerFixtures = { facteur: Facteur; facteurInbox: Inbox }
 
 /**
@@ -105,6 +107,12 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
             },
             messages: () => facteur.inboxes.messages(inboxId, { limit: 20 }),
         })
+    },
+
+    // The codes of the authenticators Facteur keeps, through the worker's client: a code handed out in this worker is
+    // never handed out again, so a test that enrols and then signs in gets two different codes.
+    authenticators: async ({ facteur }, use) => {
+        await use(authenticatorsOf(facteur))
     },
 })
 

@@ -1,7 +1,7 @@
 import type { Message, Problem, SearchMessagesData } from './generated/types.gen.js'
 
 /** The codes the SDK raises itself, when no answer of the API says what went wrong. */
-export type SdkErrorCode = 'MESSAGE_NOT_RECEIVED' | 'WORKSPACE_NOT_RESOLVABLE' | 'NO_WORKSPACE_IN_REACH'
+export type SdkErrorCode = 'MESSAGE_NOT_RECEIVED' | 'WORKSPACE_NOT_RESOLVABLE' | 'NO_WORKSPACE_IN_REACH' | 'AUTHENTICATOR_CODE_UNCHANGED'
 
 export type FacteurErrorCode = Problem['code'] | SdkErrorCode
 
@@ -81,6 +81,12 @@ const PHRASES: Partial<Record<Problem['code'], string>> = {
     ATTACHMENT_STORE_UNAVAILABLE: 'The store of the attachments did not answer, even after the retries. Try again later.',
     INBOX_LIMIT_REACHED: 'The plan holds no more inboxes. Delete one, or change plan.',
     WORKSPACE_LIMIT_REACHED: 'The plan holds no more workspaces.',
+    AUTHENTICATOR_NOT_FOUND: 'No such authenticator in this workspace, or a workspace this key does not reach. The answer is the same on purpose.',
+    AUTHENTICATOR_LIMIT_REACHED: 'The workspace holds 100 authenticators, the most it may. Delete one you no longer use.',
+    AUTHENTICATOR_SECRET_INVALID: 'The secret is not base32, or is not 10 to 64 bytes once decoded. Copy it whole from the enrolment page, or give its `otpauth://` text instead.',
+    AUTHENTICATOR_URI_INVALID: 'The `otpauthUri` is not the text of a TOTP QR code (`otpauth://totp/...` with a `secret`). Give it or `secret`, not both.',
+    AUTHENTICATOR_PARAMETERS_INVALID: 'An authenticator takes SHA1, SHA256 or SHA512, 6 or 8 digits, and a period of 30 or 60 seconds. The answer body says which value was refused.',
+    AUTHENTICATOR_LABEL_INVALID: 'The label is 1 to 80 characters.',
 }
 
 /** The sentence for a refusal. */

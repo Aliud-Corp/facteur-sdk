@@ -43,6 +43,7 @@ test('signs up with a confirmation code', async ({ page, inbox }) => {
 | --- | --- | --- |
 | `inbox` | test | The inbox seen through the address of this test. |
 | `facteurInbox` | worker | The inbox of the worker. `FACTEUR_INBOX` names an existing one, which is what a plan with a single inbox needs. Without it, each worker opens an inbox (in `FACTEUR_WORKSPACE`, or in the default workspace if the key may read the organization) and deletes it when the worker ends. |
+| `authenticators` | test | The codes of the authenticators Facteur keeps: `authenticators.code(id)` returns a code to type now. |
 | `facteur` | worker | The `Facteur` client of the SDK, with the key from `FACTEUR_API_KEY` and the address from `FACTEUR_BASE_URL`. |
 
 An `inbox` has:
@@ -54,6 +55,18 @@ An `inbox` has:
 | `latest` | The last message `waitFor` returned in this test, or `null`. |
 | `messages()` | The last messages of the whole inbox, whatever their address. |
 | `tag` | The part after the `+` of the address. |
+
+## Type a two-factor code
+
+When the account under test asks for the code of an authenticator app, keep its secret in Facteur once (with the SDK, `facteur.authenticators.create`), then type the code in the test:
+
+```ts
+test('signs in with the second factor', async ({ page, authenticators }) => {
+    await page.getByLabel('Code').fill(await authenticators.code(process.env.QA_AUTHENTICATOR!))
+})
+```
+
+`authenticators.code(id, options?)` reads the authenticator in `FACTEUR_WORKSPACE`, or in `options.workspace`. It returns the current code when it is still accepted for 5 seconds (`minValidityMs`), and otherwise waits for the next window and returns the next code. A code handed out in a worker is never handed out again by that worker, because most services refuse a code the second time. Two workers that sign in to the same account in the same 30 seconds can still get the same code: give each worker its own test account.
 
 ## What isolates one test from another
 
@@ -96,7 +109,7 @@ Each message `waitFor` returns is attached to the test in the report: `facteur-<
 | --- | --- |
 | `FACTEUR_API_KEY` | The API key. Required. |
 | `FACTEUR_INBOX` | The id of the inbox to use. Without it each worker opens its own. |
-| `FACTEUR_WORKSPACE` | The slug of the workspace in which workers open their inbox. |
+| `FACTEUR_WORKSPACE` | The slug of the workspace in which workers open their inbox, and where `authenticators.code` reads. |
 | `FACTEUR_BASE_URL` | The address of the API. Defaults to `https://api.facteur.eu`. |
 
 ## Versions

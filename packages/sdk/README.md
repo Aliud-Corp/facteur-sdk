@@ -38,6 +38,24 @@ await facteur.inboxes.delete(inbox.id!)
 
 `waitFor` sends the search every second until a message matches, and returns the newest one. Unless you pass `since`, it counts the messages received from one minute before the call: the mail of an earlier run stays out, and a small difference between your clock and Facteur's does no harm. When none arrives in time it rejects with a `FacteurTimeout`, never with an empty list, so a suite cannot pass on a mail that never came. The error lists the last messages that did land in the inbox (`error.arrived`), which tells "the mail was never sent" from "the mail went to another address".
 
+## Type a two-factor code
+
+When the account under test asks for the code of an authenticator app (Google Authenticator, 1Password), Facteur can make that code. Give it the secret once, from the enrolment page: the text of its QR code (`otpauth://totp/...`), or the secret shown beside it. Your suite then holds only its Facteur key.
+
+```ts
+// Once, when the test account enrols. The secret is never sent back by the API.
+const authenticator = await facteur.authenticators.create('staging', {
+    otpauthUri: 'otpauth://totp/Acme:qa@example.com?secret=...&issuer=Acme',
+})
+
+// In each test that signs in.
+const code = await facteur.authenticators.freshCode('staging', authenticator.id!)
+```
+
+`freshCode` returns a code you can type now. It returns the current code when it is still accepted for 5 seconds (`minValidityMs`). Otherwise it waits for the next 30-second window and returns the next code. It never returns a code this client already handed out, because most services refuse a code the second time: a test that enrols and then signs in within the same 30 seconds gets two different codes. Pass `usedCode` for a code typed another way.
+
+`authenticators.code()` returns what the API answers: `code`, `validFrom`, `expiresAt`, and `nextCode` with `nextValidFrom`. A workspace keeps 100 authenticators at most. Reading a code counts no operation.
+
 ## The client
 
 ```ts
@@ -71,6 +89,11 @@ new Facteur({ apiKey, baseUrl, fetch, timeoutMs, pollIntervalMs })
 | `extractors.delete(inbox, id)` | deletes a pointer |
 | `extractors.test(inbox, { pattern, scope })` | tries a pattern on the messages of the inbox without saving it |
 | `extractors.suggest(inbox, { source, selection, offset })` | proposes patterns that find the selected text of a message |
+| `authenticators.list(workspace)` | lists the authenticators of a workspace: their label and parameters, never their secret |
+| `authenticators.create(workspace, { otpauthUri } \| { secret, algorithm?, digits?, period? })` | keeps the secret of an authenticator, with an optional `label` |
+| `authenticators.delete(workspace, id)` | deletes an authenticator and its secret |
+| `authenticators.code(workspace, id)` | the current code and the next one, with their times |
+| `authenticators.freshCode(workspace, id, { minValidityMs?, usedCode? })` | a code to type now (see "Type a two-factor code") |
 | `addressFor(inbox, tag, { local })` | an address of the inbox that carries your tag. An SMS inbox has a number and no address, and throws. |
 
 ## What a search sends

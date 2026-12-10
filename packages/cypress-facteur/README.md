@@ -71,6 +71,7 @@ describe('sign up', () => {
 | `cy.facteurMessages()` | The last messages of the whole inbox, whatever their address. |
 | `cy.facteurInbox()` | The inbox this run uses: its id and the domain it receives at. |
 | `cy.facteurPurge()` | Deletes the inbox the plugin opened. |
+| `cy.facteurAuthenticatorCode(id, options?)` | A code to type now, from an authenticator Facteur keeps (see "Type a two-factor code"). |
 
 When the mail does not come, the failure says what did arrive:
 
@@ -78,6 +79,16 @@ When the mail does not come, the failure says what did arrive:
 No message matched {"subject":"Your invoice"} at ...+<tag>@<id>.inbox.facteur.eu.
 Waited 3s. What did arrive: test+<tag>@<id>.inbox.facteur.eu, "Welcome" (parsed).
 ```
+
+## Type a two-factor code
+
+When the account under test asks for the code of an authenticator app, keep its secret in Facteur once (with the SDK, `facteur.authenticators.create`), then type the code in the test:
+
+```js
+cy.facteurAuthenticatorCode(Cypress.expose('QA_AUTHENTICATOR')).then((code) => cy.get('input[name=code]').type(code))
+```
+
+The command reads the authenticator in `FACTEUR_WORKSPACE`, or in `options.workspace`. It yields the current code when it is still accepted for 5 seconds (`minValidityMs`), and otherwise waits for the next window and yields the next code. A code yielded once in a run is never yielded again, because most services refuse a code the second time. The code is read in Node, with the key, like every other command.
 
 ## What isolates one test from another
 

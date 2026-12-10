@@ -354,6 +354,106 @@ describe('workspaces and extractors', () => {
     })
 })
 
+describe('authenticators', () => {
+    const at = (iso: string) => new Date(iso).getTime()
+    /** A code read at 10:00:20: the window opened at 10:00:00 and closes at 10:00:30. */
+    const window = { code: '111111', validFrom: '2026-12-08T10:00:00Z', expiresAt: '2026-12-08T10:00:30Z', nextCode: '222222', nextValidFrom: '2026-12-08T10:00:30Z' }
+
+    it('lists, creates and deletes the authenticators of a workspace, and reads a code', async () => {
+        const fake = fakeFetch(
+            () => json([{ id: 'a1', label: 'Staging' }]),
+            () => json({ id: 'a2', label: 'Logto' }, 201),
+            () => json(window),
+            () => new Response(null, { status: 204 }),
+        )
+        const facteur = client(fake.fetch)
+
+        expect(await facteur.authenticators.list('main')).toEqual([{ id: 'a1', label: 'Staging' }])
+        expect(await facteur.authenticators.create('main', { otpauthUri: 'otpauth://totp/Logto:qa?secret=BASE32SECRET' })).toEqual({ id: 'a2', label: 'Logto' })
+        expect(await facteur.authenticators.code('main', 'a2')).toEqual(window)
+        expect(await facteur.authenticators.delete('main', 'a2')).toBeUndefined()
+
+        expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+            'GET /workspaces/main/authenticators',
+            'POST /workspaces/main/authenticators',
+            'GET /workspaces/main/authenticators/a2/code',
+            'DELETE /workspaces/main/authenticators/a2',
+        ])
+        expect(await fake.requests[1].json()).toEqual({ otpauthUri: 'otpauth://totp/Logto:qa?secret=BASE32SECRET' })
+    })
+
+    it('gives the current code when enough of its window is left, without waiting', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(at('2026-12-08T10:00:20Z'))
+        const slept: number[] = []
+        const fake = fakeFetch(() => json(window))
+
+        const code = await client(fake.fetch, { sleep: async (ms: number) => void slept.push(ms) }).authenticators.freshCode('main', 'a1')
+
+        expect(code).toBe('111111')
+        expect(slept).toEqual([])
+        expect(fake.requests).toHaveLength(1)
+    })
+
+    it('waits for the next window and gives the next code when the current one is about to expire', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(at('2026-12-08T10:00:27Z'))
+        const slept: number[] = []
+        const fake = fakeFetch(() => json(window))
+
+        const code = await client(fake.fetch, { sleep: async (ms: number) => void slept.push(ms) }).authenticators.freshCode('main', 'a1')
+
+        // 3 s to the next window, and one more for a clock that runs ahead of the server's. No second request.
+        expect(code).toBe('222222')
+        expect(slept).toEqual([4_000])
+        expect(fake.requests).toHaveLength(1)
+    })
+
+    it('never gives back a code already typed: it waits for the next one', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(at('2026-12-08T10:00:05Z'))
+        const slept: number[] = []
+        const fake = fakeFetch(() => json(window))
+
+        const code = await client(fake.fetch, { sleep: async (ms: number) => void slept.push(ms) }).authenticators.freshCode('main', 'a1', { usedCode: '111111' })
+
+        expect(code).toBe('222222')
+        expect(slept).toEqual([26_000])
+    })
+
+    it('takes the validity it is asked for', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(at('2026-12-08T10:00:15Z'))
+        const fake = fakeFetch(() => json(window))
+
+        expect(await client(fake.fetch, { sleep: async () => undefined }).authenticators.freshCode('main', 'a1', { minValidityMs: 15_000 })).toBe('111111')
+        expect(await client(fake.fetch, { sleep: async () => undefined }).authenticators.freshCode('main', 'a1', { minValidityMs: 15_001 })).toBe('222222')
+    })
+
+    it('never hands out the same code twice: enrolling and signing in within one window get two codes', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(at('2026-12-08T10:00:05Z'))
+        const slept: number[] = []
+        const fake = fakeFetch(() => json(window))
+        const facteur = client(fake.fetch, { sleep: async (ms: number) => void slept.push(ms) })
+
+        expect(await facteur.authenticators.freshCode('main', 'a1')).toBe('111111')
+        expect(await facteur.authenticators.freshCode('main', 'a1')).toBe('222222')
+        expect(slept).toEqual([26_000])
+        // Another authenticator has its own codes.
+        expect(await facteur.authenticators.freshCode('main', 'a2')).toBe('111111')
+    })
+
+    it('raises the code of the refusal, with a sentence that says what to check', async () => {
+        const fake = fakeFetch(() => problem('AUTHENTICATOR_NOT_FOUND', 404))
+        const error = await client(fake.fetch).authenticators.freshCode('main', 'gone').catch((caught: unknown) => caught)
+
+        expect(error).toBeInstanceOf(FacteurError)
+        expect(error).toMatchObject({ code: 'AUTHENTICATOR_NOT_FOUND', status: 404 })
+        expect((error as FacteurError).message).toContain('workspace')
+    })
+})
+
 describe('addressFor', () => {
     it('builds a tagged address from the inbox domain', () => {
         expect(addressFor({ channel: 'email', domain: 'ab12cd34.inbox.example' }, '3f9a', { local: 'signup' })).toBe(

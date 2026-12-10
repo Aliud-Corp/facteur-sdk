@@ -1,6 +1,6 @@
 {
     "name": "@facteur-eu/sdk",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "description": "Read the emails Facteur receives for your tests: wait for a message, read its code and its links.",
     "license": "MIT",
     "type": "module",
@@ -52,7 +52,8 @@
         "vitest": "4.1.12"
     },
     "overrides": {
-        "minimatch": "11.0.8",
-        "js-yaml": "4.3.2"
+        "minimatch": "11.0.10",
+        "js-yaml": "4.3.2",
+        "cross-spawn": "7.1.2"
     }
 }

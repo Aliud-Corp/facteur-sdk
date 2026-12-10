@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, Options as Options2, TDataShape } from './client/index.js';
-import type { AddWorkspaceMemberData, AddWorkspaceMemberErrors, AddWorkspaceMemberResponses, CreateExtractorData, CreateExtractorErrors, CreateExtractorResponses, CreateInboxData, CreateInboxErrors, CreateInboxResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteExtractorData, DeleteExtractorErrors, DeleteExtractorResponses, DeleteInboxData, DeleteInboxErrors, DeleteInboxResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DownloadAttachmentData, DownloadAttachmentErrors, DownloadAttachmentResponses, GetCapacityData, GetCapacityErrors, GetCapacityResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMessageData, GetMessageErrors, GetMessageResponses, GetSmsNumberRequestData, GetSmsNumberRequestErrors, GetSmsNumberRequestResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, ListExtractorsData, ListExtractorsErrors, ListExtractorsResponses, ListInboxesData, ListInboxesErrors, ListInboxesResponses, ListInboxMessagesData, ListInboxMessagesErrors, ListInboxMessagesResponses, ListNotificationDestinationsData, ListNotificationDestinationsErrors, ListNotificationDestinationsResponses, ListWorkspaceInboxesData, ListWorkspaceInboxesErrors, ListWorkspaceInboxesResponses, ListWorkspaceMembersData, ListWorkspaceMembersErrors, ListWorkspaceMembersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, RemoveWorkspaceMemberData, RemoveWorkspaceMemberErrors, RemoveWorkspaceMemberResponses, RequestSmsNumberData, RequestSmsNumberErrors, RequestSmsNumberResponses, SearchMessagesByBodyData, SearchMessagesByBodyErrors, SearchMessagesByBodyResponses, SearchMessagesData, SearchMessagesErrors, SearchMessagesResponses, SuggestExtractorsData, SuggestExtractorsErrors, SuggestExtractorsResponses, TryExtractorData, TryExtractorErrors, TryExtractorResponses, UpdateInboxData, UpdateInboxErrors, UpdateInboxResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WithdrawSmsNumberRequestData, WithdrawSmsNumberRequestErrors, WithdrawSmsNumberRequestResponses } from './types.gen.js';
+import type { AddWorkspaceMemberData, AddWorkspaceMemberErrors, AddWorkspaceMemberResponses, CreateAuthenticatorData, CreateAuthenticatorErrors, CreateAuthenticatorResponses, CreateExtractorData, CreateExtractorErrors, CreateExtractorResponses, CreateInboxData, CreateInboxErrors, CreateInboxResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAuthenticatorData, DeleteAuthenticatorErrors, DeleteAuthenticatorResponses, DeleteExtractorData, DeleteExtractorErrors, DeleteExtractorResponses, DeleteInboxData, DeleteInboxErrors, DeleteInboxResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DownloadAttachmentData, DownloadAttachmentErrors, DownloadAttachmentResponses, GetAuthenticatorCodeData, GetAuthenticatorCodeErrors, GetAuthenticatorCodeResponses, GetCapacityData, GetCapacityErrors, GetCapacityResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMessageData, GetMessageErrors, GetMessageResponses, GetSmsNumberRequestData, GetSmsNumberRequestErrors, GetSmsNumberRequestResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, ListAuthenticatorsData, ListAuthenticatorsErrors, ListAuthenticatorsResponses, ListExtractorsData, ListExtractorsErrors, ListExtractorsResponses, ListInboxesData, ListInboxesErrors, ListInboxesResponses, ListInboxMessagesData, ListInboxMessagesErrors, ListInboxMessagesResponses, ListNotificationDestinationsData, ListNotificationDestinationsErrors, ListNotificationDestinationsResponses, ListWorkspaceInboxesData, ListWorkspaceInboxesErrors, ListWorkspaceInboxesResponses, ListWorkspaceMembersData, ListWorkspaceMembersErrors, ListWorkspaceMembersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, RemoveWorkspaceMemberData, RemoveWorkspaceMemberErrors, RemoveWorkspaceMemberResponses, RequestSmsNumberData, RequestSmsNumberErrors, RequestSmsNumberResponses, SearchMessagesByBodyData, SearchMessagesByBodyErrors, SearchMessagesByBodyResponses, SearchMessagesData, SearchMessagesErrors, SearchMessagesResponses, SuggestExtractorsData, SuggestExtractorsErrors, SuggestExtractorsResponses, TryExtractorData, TryExtractorErrors, TryExtractorResponses, UpdateInboxData, UpdateInboxErrors, UpdateInboxResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WithdrawSmsNumberRequestData, WithdrawSmsNumberRequestErrors, WithdrawSmsNumberRequestResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -308,6 +308,54 @@ export const updateWorkspace = <ThrowOnError extends boolean = false>(options: O
         'Content-Type': 'application/merge-patch+json',
         ...options.headers
     }
+});
+
+/**
+ * Retrieves the collection of Authenticator resources.
+ *
+ * Retrieves the collection of Authenticator resources.
+ */
+export const listAuthenticators = <ThrowOnError extends boolean = false>(options: Options<ListAuthenticatorsData, ThrowOnError>) => (options.client ?? client).get<ListAuthenticatorsResponses, ListAuthenticatorsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/workspaces/{slug}/authenticators',
+    ...options
+});
+
+/**
+ * Creates a Authenticator resource.
+ *
+ * Creates a Authenticator resource.
+ */
+export const createAuthenticator = <ThrowOnError extends boolean = false>(options: Options<CreateAuthenticatorData, ThrowOnError>) => (options.client ?? client).post<CreateAuthenticatorResponses, CreateAuthenticatorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/workspaces/{slug}/authenticators',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Removes the Authenticator resource.
+ *
+ * Removes the Authenticator resource.
+ */
+export const deleteAuthenticator = <ThrowOnError extends boolean = false>(options: Options<DeleteAuthenticatorData, ThrowOnError>) => (options.client ?? client).delete<DeleteAuthenticatorResponses, DeleteAuthenticatorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/workspaces/{slug}/authenticators/{authenticatorId}',
+    ...options
+});
+
+/**
+ * Retrieves a AuthenticatorCode resource.
+ *
+ * Retrieves a AuthenticatorCode resource.
+ */
+export const getAuthenticatorCode = <ThrowOnError extends boolean = false>(options: Options<GetAuthenticatorCodeData, ThrowOnError>) => (options.client ?? client).get<GetAuthenticatorCodeResponses, GetAuthenticatorCodeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/workspaces/{slug}/authenticators/{authenticatorId}/code',
+    ...options
 });
 
 /**
