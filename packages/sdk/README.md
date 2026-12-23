@@ -56,6 +56,21 @@ const code = await facteur.authenticators.freshCode('staging', authenticator.id!
 
 `authenticators.code()` returns what the API answers: `code`, `validFrom`, `expiresAt`, and `nextCode` with `nextValidFrom`. A workspace keeps 100 authenticators at most. Reading a code counts no operation.
 
+## Check a message
+
+Facteur checks each email it receives: who sent it (SPF, DKIM, DMARC) and the accessibility of its HTML. It visits the links when you ask, and never before.
+
+```ts
+const checks = await facteur.messages.checks(message.id!)
+checks.authentication?.dmarc.result // 'pass'
+checks.accessibility?.issues // [{ rule: 'image_alt', criterion: '1.1.1', count: 2, ... }]
+
+const { links } = await facteur.messages.checkLinks(message.id!)
+links?.filter((link) => link.outcome === 'broken')
+```
+
+Both calls wait until the checks have ended, 30 seconds by default (`timeout`), and reject with `CHECKS_NOT_READY` after that. `temperror` means a DNS server did not answer: nothing is known, and it is not a success. `unreachable` means Facteur could not reach the link, behind a VPN for example. `checkLinks` needs `ws:write`, and skips the links that look made for one person unless you pass `{ includeOneTime: true }`.
+
 ## The client
 
 ```ts
@@ -67,7 +82,7 @@ new Facteur({ apiKey, baseUrl, fetch, timeoutMs, pollIntervalMs })
 | `apiKey` | `FACTEUR_API_KEY`. Without a key the constructor throws and nothing is sent. |
 | `baseUrl` | `FACTEUR_BASE_URL`, then `https://api.facteur.eu` |
 | `fetch` | the global `fetch` |
-| `timeoutMs` | 30000, the limit of one request |
+| `timeoutMs` | 30000, the limit of one request, without the pause a `429` asks for |
 | `pollIntervalMs` | 1000, the pause between two searches of `waitFor` |
 
 | Call | Does |
@@ -80,6 +95,8 @@ new Facteur({ apiKey, baseUrl, fetch, timeoutMs, pollIntervalMs })
 | `messages.search(criteria)` | one search (a `GET`, see "What a search sends"). Each message carries its text and HTML bodies and its headers, as `messages.get` returns it, so a link or a code is read without a second call. It answers at once, with an empty list when nothing matches yet. |
 | `messages.waitFor({ ...criteria, timeout? })` | searches every second, 30 seconds by default (`timeout`, in milliseconds), and returns the newest match, bodies included |
 | `messages.get(id)` | one message, by its identifier |
+| `messages.checks(id, { timeout? })` | the sender authentication and the accessibility of a message, once they are checked |
+| `messages.checkLinks(id, { includeOneTime?, timeout? })` | visits the links of a message, then returns its checks |
 | `attachments.download(id)` | the bytes of an attachment, as an `ArrayBuffer` |
 | `workspaces.list()` | lists the workspaces the key reaches (needs `org:read`) |
 | `workspaces.get(slug)` | one workspace |
@@ -118,11 +135,11 @@ try {
 }
 ```
 
-The client retries only what the API documents as safe to retry: a `429` (after the `Retry-After` it sends) and a `503` with `ATTACHMENT_STORE_UNAVAILABLE`. Three retries at most. Every other refusal is raised at once.
+The client retries only what the API documents as safe to retry: a `429` (after the `Retry-After` it sends) and a `503` with `ATTACHMENT_STORE_UNAVAILABLE`. Three retries at most. Every other refusal is raised at once. `messages.waitFor` also searches again after a network failure or a `502`, `503` or `504`, until its `timeout`; it then raises the last error.
 
 ## Many tests at once
 
-A test that waits sends about one search a second, and a key may send 600 requests a minute. A suite that waits in ten tests at once stays under that limit. With more, some searches answer `429`: `waitFor` waits the `Retry-After` and goes on searching until its `timeout`, so the suite slows down instead of failing. Give each process its own key when the suite runs many workers.
+A test that waits sends about one search a second, and a key may send 600 requests a minute. A suite that waits in ten tests at once stays under that limit. With more, some searches answer `429`: `waitFor` waits the `Retry-After`, never past its `timeout`, and goes on searching, so the suite slows down instead of failing. Give each process its own key when the suite runs many workers.
 
 ## Versions
 

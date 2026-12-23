@@ -1,7 +1,7 @@
 /**
  * The files written for each tool. A template is a function of the inbox id, so the id is spelled in the test:
  * the plugins read the inbox from `FACTEUR_INBOX`, and a test that does not set it falls back on opening an inbox,
- * which a plan with one inbox refuses.
+ * which a key that may not create inboxes, or a contract with an inbox ceiling, refuses.
  */
 export type Tool = 'playwright' | 'cypress'
 

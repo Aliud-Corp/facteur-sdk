@@ -1,0 +1,12 @@
+{
+  "name": "facteur",
+  "description": "The Facteur plugin: read the emails and SMS your application sends during a test.",
+  "owner": { "name": "Facteur", "url": "https://facteur.eu" },
+  "plugins": [
+    {
+      "name": "facteur",
+      "source": "./packages/agent-plugin",
+      "description": "Read the emails and SMS your application sends during a test: codes, links, sender authentication, accessibility and broken links."
+    }
+  ]
+}

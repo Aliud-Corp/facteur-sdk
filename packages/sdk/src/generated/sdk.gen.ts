@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, Options as Options2, TDataShape } from './client/index.js';
-import type { AddWorkspaceMemberData, AddWorkspaceMemberErrors, AddWorkspaceMemberResponses, CreateAuthenticatorData, CreateAuthenticatorErrors, CreateAuthenticatorResponses, CreateExtractorData, CreateExtractorErrors, CreateExtractorResponses, CreateInboxData, CreateInboxErrors, CreateInboxResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAuthenticatorData, DeleteAuthenticatorErrors, DeleteAuthenticatorResponses, DeleteExtractorData, DeleteExtractorErrors, DeleteExtractorResponses, DeleteInboxData, DeleteInboxErrors, DeleteInboxResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DownloadAttachmentData, DownloadAttachmentErrors, DownloadAttachmentResponses, GetAuthenticatorCodeData, GetAuthenticatorCodeErrors, GetAuthenticatorCodeResponses, GetCapacityData, GetCapacityErrors, GetCapacityResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMessageData, GetMessageErrors, GetMessageResponses, GetSmsNumberRequestData, GetSmsNumberRequestErrors, GetSmsNumberRequestResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, ListAuthenticatorsData, ListAuthenticatorsErrors, ListAuthenticatorsResponses, ListExtractorsData, ListExtractorsErrors, ListExtractorsResponses, ListInboxesData, ListInboxesErrors, ListInboxesResponses, ListInboxMessagesData, ListInboxMessagesErrors, ListInboxMessagesResponses, ListNotificationDestinationsData, ListNotificationDestinationsErrors, ListNotificationDestinationsResponses, ListWorkspaceInboxesData, ListWorkspaceInboxesErrors, ListWorkspaceInboxesResponses, ListWorkspaceMembersData, ListWorkspaceMembersErrors, ListWorkspaceMembersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, RemoveWorkspaceMemberData, RemoveWorkspaceMemberErrors, RemoveWorkspaceMemberResponses, RequestSmsNumberData, RequestSmsNumberErrors, RequestSmsNumberResponses, SearchMessagesByBodyData, SearchMessagesByBodyErrors, SearchMessagesByBodyResponses, SearchMessagesData, SearchMessagesErrors, SearchMessagesResponses, SuggestExtractorsData, SuggestExtractorsErrors, SuggestExtractorsResponses, TryExtractorData, TryExtractorErrors, TryExtractorResponses, UpdateInboxData, UpdateInboxErrors, UpdateInboxResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WithdrawSmsNumberRequestData, WithdrawSmsNumberRequestErrors, WithdrawSmsNumberRequestResponses } from './types.gen.js';
+import type { AddWorkspaceMemberData, AddWorkspaceMemberErrors, AddWorkspaceMemberResponses, CheckMessageLinksData, CheckMessageLinksErrors, CheckMessageLinksResponses, CreateAuthenticatorData, CreateAuthenticatorErrors, CreateAuthenticatorResponses, CreateExtractorData, CreateExtractorErrors, CreateExtractorResponses, CreateInboxData, CreateInboxErrors, CreateInboxResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteAuthenticatorData, DeleteAuthenticatorErrors, DeleteAuthenticatorResponses, DeleteExtractorData, DeleteExtractorErrors, DeleteExtractorResponses, DeleteInboxData, DeleteInboxErrors, DeleteInboxResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DownloadAttachmentData, DownloadAttachmentErrors, DownloadAttachmentResponses, GetAuthenticatorCodeData, GetAuthenticatorCodeErrors, GetAuthenticatorCodeResponses, GetCapacityData, GetCapacityErrors, GetCapacityResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetMessageChecksData, GetMessageChecksErrors, GetMessageChecksResponses, GetMessageData, GetMessageErrors, GetMessageResponses, GetSmsNumberRequestData, GetSmsNumberRequestErrors, GetSmsNumberRequestResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, ListAuthenticatorsData, ListAuthenticatorsErrors, ListAuthenticatorsResponses, ListExtractorsData, ListExtractorsErrors, ListExtractorsResponses, ListInboxesData, ListInboxesErrors, ListInboxesResponses, ListInboxMessagesData, ListInboxMessagesErrors, ListInboxMessagesResponses, ListNotificationDestinationsData, ListNotificationDestinationsErrors, ListNotificationDestinationsResponses, ListWorkspaceInboxesData, ListWorkspaceInboxesErrors, ListWorkspaceInboxesResponses, ListWorkspaceMembersData, ListWorkspaceMembersErrors, ListWorkspaceMembersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, RemoveWorkspaceMemberData, RemoveWorkspaceMemberErrors, RemoveWorkspaceMemberResponses, RequestSmsNumberData, RequestSmsNumberErrors, RequestSmsNumberResponses, SearchMessagesByBodyData, SearchMessagesByBodyErrors, SearchMessagesByBodyResponses, SearchMessagesData, SearchMessagesErrors, SearchMessagesResponses, SuggestExtractorsData, SuggestExtractorsErrors, SuggestExtractorsResponses, TryExtractorData, TryExtractorErrors, TryExtractorResponses, UpdateInboxData, UpdateInboxErrors, UpdateInboxResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WithdrawSmsNumberRequestData, WithdrawSmsNumberRequestErrors, WithdrawSmsNumberRequestResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -234,6 +234,32 @@ export const getMessage = <ThrowOnError extends boolean = false>(options: Option
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/messages/{messageId}',
     ...options
+});
+
+/**
+ * Retrieves a MessageChecks resource.
+ *
+ * Retrieves a MessageChecks resource.
+ */
+export const getMessageChecks = <ThrowOnError extends boolean = false>(options: Options<GetMessageChecksData, ThrowOnError>) => (options.client ?? client).get<GetMessageChecksResponses, GetMessageChecksErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/messages/{messageId}/checks',
+    ...options
+});
+
+/**
+ * Creates a MessageChecks resource.
+ *
+ * Creates a MessageChecks resource.
+ */
+export const checkMessageLinks = <ThrowOnError extends boolean = false>(options: Options<CheckMessageLinksData, ThrowOnError>) => (options.client ?? client).post<CheckMessageLinksResponses, CheckMessageLinksErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/messages/{messageId}/link-checks',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

@@ -54,7 +54,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         { scope: 'worker' },
     ],
 
-    // The inbox of the worker. `FACTEUR_INBOX` names an existing one, which is what a plan with a single inbox needs.
+    // The inbox of the worker. `FACTEUR_INBOX` names an existing one, so every worker reuses it instead of opening its own.
     // Without it, the worker opens an inbox (in `FACTEUR_WORKSPACE`, or the default workspace) and deletes it at the end.
     facteurInbox: [
         async ({ facteur }, use, workerInfo) => {

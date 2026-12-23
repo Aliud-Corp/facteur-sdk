@@ -1,6 +1,7 @@
 import { createClient, createConfig } from './generated/client/index.js'
 import type { Client } from './generated/client/index.js'
 import {
+    checkMessageLinks,
     createAuthenticator,
     createExtractor,
     createInbox,
@@ -10,6 +11,7 @@ import {
     downloadAttachment,
     getAuthenticatorCode,
     getMessage,
+    getMessageChecks,
     getWorkspace,
     listAuthenticators,
     listExtractors,
@@ -36,13 +38,14 @@ import type {
     InboxCreateInboxRequest,
     InboxUpdateInboxRequestJsonMergePatch,
     Message,
+    MessageChecks,
     MessagePage,
     Workspace,
 } from './generated/types.gen.js'
 import { addressFor } from './address.js'
 import { FacteurError, FacteurTimeout, codeOf, explain } from './errors.js'
 import type { SearchCriteria, WaitCriteria } from './errors.js'
-import { retrying, sleep } from './transport.js'
+import { retryAfterMs, retrying, sleep, timingOut } from './transport.js'
 
 /** Where the API answers, unless a caller says otherwise. The generated client carries no address. */
 const DEFAULT_BASE_URL = 'https://api.facteur.eu'
@@ -65,6 +68,9 @@ const SINCE_MARGIN_MS = 60_000
 /** What `waitFor` waits on a 429 that carries no `Retry-After`. */
 const RATE_LIMITED_PAUSE_MS = 1_000
 
+/** The answers of a server or a proxy that is down for a moment, during a deployment for example. */
+const OUTAGES = [502, 503, 504]
+
 /**
  * What `authenticators.freshCode` wants left of a code before it hands it out: the time to type it, submit the form and
  * have the server check it. Less than that, and it waits for the next code.
@@ -84,7 +90,7 @@ export type FacteurOptions = {
     baseUrl?: string
     /** A replacement for the global `fetch`, for tests. */
     fetch?: typeof fetch
-    /** The limit of one request. Default 30000. */
+    /** The limit of one request, without the pause a 429 asks for. Default 30000. */
     timeoutMs?: number
     /** How often `waitFor` searches again, in milliseconds. Default 1000. */
     pollIntervalMs?: number
@@ -98,6 +104,21 @@ export type WaitForCriteria = WaitCriteria & { timeout?: number }
 export type CreateInboxInput = InboxCreateInboxRequest & {
     /** The slug of the workspace. Without it, the default workspace is looked up (needs `org:read`). */
     workspace?: string
+}
+
+/** What `messages.checks` takes. */
+export type ChecksOptions = {
+    /** How long to wait for the checks to end, in milliseconds. Default 30000. `0` reads them once, as they are. */
+    timeout?: number
+}
+
+/** What `messages.checkLinks` takes. */
+export type CheckLinksOptions = ChecksOptions & {
+    /**
+     * Also visit the links that look made for one person: a confirmation, a password reset, an unsubscription, a token. A
+     * visit is a click, and can spend such a link. Default false.
+     */
+    includeOneTime?: boolean
 }
 
 /** What `authenticators.freshCode` takes. */
@@ -126,6 +147,10 @@ export class Facteur {
         search: (criteria: SearchCriteria) => Promise<MessagePage>
         waitFor: (criteria: WaitForCriteria) => Promise<Message>
         get: (id: string) => Promise<Message>
+        /** The sender authentication and the accessibility of a message, once they are checked. */
+        checks: (id: string, options?: ChecksOptions) => Promise<MessageChecks>
+        /** Visits the links of a message and returns the checks once the visit has ended. Needs `ws:write`. */
+        checkLinks: (id: string, options?: CheckLinksOptions) => Promise<MessageChecks>
     }
     readonly attachments: { download: (id: string) => Promise<ArrayBuffer> }
     /** Pointers saved on an inbox. `test` and `suggest` call the API's `trials` and `suggestions` routes. */
@@ -155,7 +180,8 @@ export class Facteur {
     }
 
     readonly #client: Client
-    readonly #timeoutMs: number
+    /** The client `waitFor` searches with: it repeats nothing itself, the wait decides what to do with a failure. */
+    readonly #pollingClient: Client
     readonly #pollIntervalMs: number
     readonly #sleep: (ms: number) => Promise<void>
     #defaultWorkspace: string | null = null
@@ -169,27 +195,30 @@ export class Facteur {
                 'No API key. Pass `apiKey`, or set FACTEUR_API_KEY. Create the key in the application, under Settings, API keys.',
             )
         }
-        this.#timeoutMs = options.timeoutMs ?? 30_000
         this.#pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
         this.#sleep = options.sleep ?? sleep
-        // The key goes in the `Authorization` header (the generated operations declare a bearer
-        // scheme), never in the address.
-        this.#client = createClient(
-            createConfig({
-                baseUrl: (options.baseUrl ?? process.env.FACTEUR_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, ''),
-                fetch: retrying(options.fetch ?? globalThis.fetch, this.#sleep),
-                auth: apiKey,
-                throwOnError: false,
-            }),
-        )
+        const timed = timingOut(options.fetch ?? globalThis.fetch, options.timeoutMs ?? 30_000)
+        const clientOver = (transport: typeof fetch) =>
+            // The key goes in the `Authorization` header (the generated operations declare a bearer
+            // scheme), never in the address.
+            createClient(
+                createConfig({
+                    baseUrl: (options.baseUrl ?? process.env.FACTEUR_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, ''),
+                    fetch: transport,
+                    auth: apiKey,
+                    throwOnError: false,
+                }),
+            )
+        this.#client = clientOver(retrying(timed, this.#sleep))
+        this.#pollingClient = clientOver(timed)
 
         this.inboxes = {
-            list: async () => (await this.#call('/inboxes', listInboxes({ client: this.#client, signal: this.#signal() }))) ?? [],
+            list: async () => (await this.#call('/inboxes', listInboxes({ client: this.#client }))) ?? [],
             create: (input) => this.#createInbox(input),
             update: async (id, patch) =>
-                this.#call('/inboxes/{inboxId}', updateInbox({ client: this.#client, path: { inboxId: id }, body: patch, signal: this.#signal() })),
+                this.#call('/inboxes/{inboxId}', updateInbox({ client: this.#client, path: { inboxId: id }, body: patch })),
             delete: async (id) => {
-                await this.#call('/inboxes/{inboxId}', deleteInbox({ client: this.#client, path: { inboxId: id }, signal: this.#signal() }))
+                await this.#call('/inboxes/{inboxId}', deleteInbox({ client: this.#client, path: { inboxId: id } }))
             },
             messages: (id, page) => this.#inboxMessages(id, page),
         }
@@ -198,14 +227,16 @@ export class Facteur {
             search: (criteria) => this.#search(criteria),
             waitFor: (criteria) => this.#waitFor(criteria),
             get: (id) =>
-                this.#call('/messages/{messageId}', getMessage({ client: this.#client, path: { messageId: id }, signal: this.#signal() })),
+                this.#call('/messages/{messageId}', getMessage({ client: this.#client, path: { messageId: id } })),
+            checks: (id, options) => this.#endedChecks(id, (checks) => checks.state !== 'pending', options),
+            checkLinks: (id, options) => this.#checkLinks(id, options),
         }
 
         this.attachments = {
             download: async (id) => {
                 const file = await this.#call(
                     '/attachments/{attachmentId}',
-                    downloadAttachment({ client: this.#client, path: { attachmentId: id }, parseAs: 'blob', signal: this.#signal() }),
+                    downloadAttachment({ client: this.#client, path: { attachmentId: id }, parseAs: 'blob' }),
                 )
                 return file.arrayBuffer()
             },
@@ -213,21 +244,21 @@ export class Facteur {
 
         this.extractors = {
             list: async (inbox) =>
-                (await this.#call('/inboxes/{inboxId}/extractors', listExtractors({ client: this.#client, path: { inboxId: inbox }, signal: this.#signal() }))) ?? [],
+                (await this.#call('/inboxes/{inboxId}/extractors', listExtractors({ client: this.#client, path: { inboxId: inbox } }))) ?? [],
             create: (inbox, extractor) =>
-                this.#call('/inboxes/{inboxId}/extractors', createExtractor({ client: this.#client, path: { inboxId: inbox }, body: extractor, signal: this.#signal() })),
+                this.#call('/inboxes/{inboxId}/extractors', createExtractor({ client: this.#client, path: { inboxId: inbox }, body: extractor })),
             delete: async (inbox, id) => {
                 await this.#call(
                     '/inboxes/{inboxId}/extractors/{extractorId}',
-                    deleteExtractor({ client: this.#client, path: { inboxId: inbox, extractorId: id }, signal: this.#signal() }),
+                    deleteExtractor({ client: this.#client, path: { inboxId: inbox, extractorId: id } }),
                 )
             },
             test: (inbox, body) =>
-                this.#call('/inboxes/{inboxId}/extractors/trials', tryExtractor({ client: this.#client, path: { inboxId: inbox }, body, signal: this.#signal() })),
+                this.#call('/inboxes/{inboxId}/extractors/trials', tryExtractor({ client: this.#client, path: { inboxId: inbox }, body })),
             suggest: (inbox, body) =>
                 this.#call(
                     '/inboxes/{inboxId}/extractors/suggestions',
-                    suggestExtractors({ client: this.#client, path: { inboxId: inbox }, body, signal: this.#signal() }),
+                    suggestExtractors({ client: this.#client, path: { inboxId: inbox }, body }),
                 ),
         }
 
@@ -235,17 +266,17 @@ export class Facteur {
             list: async (workspace) =>
                 (await this.#call(
                     '/workspaces/{slug}/authenticators',
-                    listAuthenticators({ client: this.#client, path: { slug: workspace }, signal: this.#signal() }),
+                    listAuthenticators({ client: this.#client, path: { slug: workspace } }),
                 )) ?? [],
             create: (workspace, authenticator) =>
                 this.#call(
                     '/workspaces/{slug}/authenticators',
-                    createAuthenticator({ client: this.#client, path: { slug: workspace }, body: authenticator, signal: this.#signal() }),
+                    createAuthenticator({ client: this.#client, path: { slug: workspace }, body: authenticator }),
                 ),
             delete: async (workspace, id) => {
                 await this.#call(
                     '/workspaces/{slug}/authenticators/{authenticatorId}',
-                    deleteAuthenticator({ client: this.#client, path: { slug: workspace, authenticatorId: id }, signal: this.#signal() }),
+                    deleteAuthenticator({ client: this.#client, path: { slug: workspace, authenticatorId: id } }),
                 )
             },
             code: (workspace, id) => this.#authenticatorCode(workspace, id),
@@ -253,20 +284,16 @@ export class Facteur {
         }
 
         this.workspaces = {
-            list: async () => (await this.#call('/workspaces', listWorkspaces({ client: this.#client, signal: this.#signal() }))) ?? [],
-            get: (slug) => this.#call('/workspaces/{slug}', getWorkspace({ client: this.#client, path: { slug }, signal: this.#signal() })),
+            list: async () => (await this.#call('/workspaces', listWorkspaces({ client: this.#client }))) ?? [],
+            get: (slug) => this.#call('/workspaces/{slug}', getWorkspace({ client: this.#client, path: { slug } })),
             inboxes: async (slug) =>
-                (await this.#call('/workspaces/{slug}/inboxes', listWorkspaceInboxes({ client: this.#client, path: { slug }, signal: this.#signal() }))) ?? [],
+                (await this.#call('/workspaces/{slug}/inboxes', listWorkspaceInboxes({ client: this.#client, path: { slug } }))) ?? [],
         }
     }
 
     /** The same function as the export, reachable from the client. */
     addressFor(...args: Parameters<typeof addressFor>): string {
         return addressFor(...args)
-    }
-
-    #signal(): AbortSignal {
-        return AbortSignal.timeout(this.#timeoutMs)
     }
 
     /** Unwraps a generated call: the data, or a `FacteurError` built from the problem body. */
@@ -283,7 +310,7 @@ export class Facteur {
     #inboxMessages(id: string, page?: { limit?: number; cursor?: string }): Promise<MessagePage> {
         return this.#call(
             '/inboxes/{inboxId}/messages',
-            listInboxMessages({ client: this.#client, path: { inboxId: id }, query: page, signal: this.#signal() }),
+            listInboxMessages({ client: this.#client, path: { inboxId: id }, query: page }),
         )
     }
 
@@ -293,7 +320,7 @@ export class Facteur {
      */
     async #createInbox({ workspace, ...body }: CreateInboxInput): Promise<Inbox> {
         const slug = workspace ?? (await this.#resolveDefaultWorkspace())
-        return this.#call('/workspaces/{slug}/inboxes', createInbox({ client: this.#client, path: { slug }, body, signal: this.#signal() }))
+        return this.#call('/workspaces/{slug}/inboxes', createInbox({ client: this.#client, path: { slug }, body }))
     }
 
     /**
@@ -306,7 +333,7 @@ export class Facteur {
 
         let workspaces
         try {
-            workspaces = await this.#call('/workspaces', listWorkspaces({ client: this.#client, signal: this.#signal() }))
+            workspaces = await this.#call('/workspaces', listWorkspaces({ client: this.#client }))
         } catch (error) {
             if (error instanceof FacteurError && error.code === 'API_KEY_PERMISSION_MISSING') {
                 throw new FacteurError(
@@ -327,10 +354,68 @@ export class Facteur {
         return chosen.slug
     }
 
+    async #checkLinks(id: string, { includeOneTime = false, ...options }: CheckLinksOptions = {}): Promise<MessageChecks> {
+        await this.#call(
+            '/messages/{messageId}/link-checks',
+            checkMessageLinks({ client: this.#client, path: { messageId: id }, body: { includeOneTime } }),
+        )
+        const checks = await this.#endedChecks(id, (one) => one.linksState !== 'pending', options)
+        if (checks.linksState === 'failed') {
+            throw new FacteurError('The visit of the links did not end. Ask for it again.', { code: 'CHECKS_NOT_READY', body: checks })
+        }
+        return checks
+    }
+
+    /**
+     * Reads the checks of a message until they have ended. They end a few seconds after the message can be read. Checks still
+     * pending at the end of `timeout` are an error: a suite that asserted on them would pass on a message nobody checked.
+     */
+    async #endedChecks(id: string, ended: (checks: MessageChecks) => boolean, { timeout = DEFAULT_WAIT_MS }: ChecksOptions = {}): Promise<MessageChecks> {
+        const path = '/messages/{messageId}/checks'
+        const read = (client: Client) => getMessageChecks({ client, path: { messageId: id } })
+        if (timeout === 0) return this.#call(path, read(this.#client))
+
+        const checks = await this.#poll(path, timeout, () => read(this.#pollingClient), (one: MessageChecks) => (ended(one) ? one : undefined))
+        if (checks) return checks
+        throw new FacteurError(`The checks of the message had not ended after ${Math.round(timeout / 1000)}s. Give a longer \`timeout\`.`, { code: 'CHECKS_NOT_READY' })
+    }
+
+    /**
+     * Repeats a reading every `pollIntervalMs` until `found` gives something, with one last reading at the end of `timeout`.
+     *
+     * A 429 is the limit of the key (600 calls a minute), which a suite with many workers on one key can
+     * reach: it slows the wait down instead of ending it, until the timeout. A reading that got no answer, or a
+     * 502, 503 or 504, is repeated too: it changes nothing, so repeating it is safe. When the last reading failed
+     * that way, its error is raised, because "nothing came" was not checked.
+     */
+    async #poll<T, R>(path: string, timeout: number, read: () => Promise<CallResult<T>>, found: (data: T) => R | undefined): Promise<R | undefined> {
+        const deadline = Date.now() + timeout
+        for (;;) {
+            let pause = this.#pollIntervalMs
+            let outage: unknown = null
+            const result = await read()
+            const status = result.response?.status
+            if (status === undefined || OUTAGES.includes(status)) {
+                outage = await this.#call(path, Promise.resolve(result)).catch((error: unknown) => error)
+            } else if (status === 429 && codeOf(result.error) === 'RATE_LIMITED') {
+                pause = Math.max(pause, retryAfterMs(result.response?.headers.get('retry-after') ?? null) ?? RATE_LIMITED_PAUSE_MS)
+            } else {
+                const one = found(await this.#call(path, Promise.resolve(result)))
+                if (one !== undefined) return one
+            }
+            const left = deadline - Date.now()
+            if (left <= 0) {
+                if (outage) throw outage
+                return undefined
+            }
+            await this.#sleep(Math.min(pause, left))
+        }
+    }
+
     #authenticatorCode(workspace: string, id: string): Promise<AuthenticatorCode> {
         return this.#call(
             '/workspaces/{slug}/authenticators/{authenticatorId}/code',
-            getAuthenticatorCode({ client: this.#client, path: { slug: workspace, authenticatorId: id }, signal: this.#signal() }),
+            getAuthenticatorCode({ client: this.#client, path: { slug: workspace, authenticatorId: id } }),
         )
     }
 
@@ -365,7 +450,7 @@ export class Facteur {
 
     /** One search: the API answers at once with what matches now. */
     #search(criteria: SearchCriteria): Promise<MessagePage> {
-        return this.#call<MessagePage>('/messages', searchMessages({ client: this.#client, query: criteria, signal: this.#signal() }))
+        return this.#call<MessagePage>('/messages', searchMessages({ client: this.#client, query: criteria }))
     }
 
     /**
@@ -374,29 +459,20 @@ export class Facteur {
      * API holds nothing open. It rejects when none comes: a list would force every caller to rewrite the same
      * assertion, and the suite that forgets goes green on a mail that never arrived. The rejection says what
      * arrived instead, read from the inbox listing.
-     *
-     * A 429 is the limit of the key (600 calls a minute), which a suite with many workers on one key can
-     * reach: it slows the wait down instead of ending it, until the timeout.
      */
     async #waitFor(criteria: WaitForCriteria): Promise<Message> {
         const started = Date.now()
         const { timeout = DEFAULT_WAIT_MS, ...rest } = criteria
-        const deadline = started + timeout
         const searched: WaitCriteria = { ...rest, since: rest.since ?? new Date(started - SINCE_MARGIN_MS).toISOString() }
 
-        for (;;) {
-            let pause = this.#pollIntervalMs
-            try {
-                const first = (await this.#search(searched)).messages?.[0]
-                if (first) return first
-            } catch (error) {
-                if (!(error instanceof FacteurError && error.code === 'RATE_LIMITED')) throw error
-                pause = Math.max(pause, retryAfterOf(error) ?? RATE_LIMITED_PAUSE_MS)
-            }
-            const left = deadline - Date.now()
-            if (left <= 0) break
-            await this.#sleep(Math.min(pause, left))
-        }
+        // One message is enough, and each one carries its bodies.
+        const first = await this.#poll(
+            '/messages',
+            timeout,
+            () => searchMessages({ client: this.#pollingClient, query: { ...searched, limit: 1 } }),
+            (page: MessagePage) => page.messages?.[0],
+        )
+        if (first) return first
 
         const waitedMs = Date.now() - started
         const arrived = await this.#whatArrivedInstead(searched)
@@ -427,12 +503,6 @@ export class Facteur {
             return []
         }
     }
-}
-
-/** The `Retry-After` of a refusal, in milliseconds, when its answer said one. */
-function retryAfterOf(error: FacteurError): number | null {
-    const body = error.body as { retryAfter?: unknown } | null
-    return typeof body?.retryAfter === 'number' ? body.retryAfter * 1000 : null
 }
 
 /** One line about a message that is not the one being waited for. */

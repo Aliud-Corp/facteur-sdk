@@ -1,4 +1,4 @@
-import type { Message, MessagePage } from '@facteur-eu/sdk'
+import type { Message, MessageChecks, MessagePage } from '@facteur-eu/sdk'
 import type { WaitCriteria } from '@facteur-eu/sdk'
 import { failureMessage } from './failure.js'
 import type { TimedOut } from './failure.js'
@@ -18,6 +18,16 @@ import { tagFor } from './tag.js'
 export type FacteurWaitCriteria = Omit<WaitCriteria, 'inbox' | 'sentTo'> & {
     /** Milliseconds to wait at most. 30 seconds by default. */
     timeout?: number
+}
+
+export type FacteurChecksOptions = {
+    /** Milliseconds to wait at most for the checks to end. 30 seconds by default. */
+    timeout?: number
+}
+
+export type FacteurCheckLinksOptions = FacteurChecksOptions & {
+    /** Also visit the links that look made for one person. A visit can spend such a link. Default false. */
+    includeOneTime?: boolean
 }
 
 export type FacteurAuthenticatorCodeOptions = {
@@ -41,6 +51,10 @@ declare global {
             facteurInbox(): Chainable<{ id: string; domain: string | null }>
             /** The last messages of the whole inbox, whatever their address. */
             facteurMessages(): Chainable<MessagePage>
+            /** The sender authentication and the accessibility of a message, once they are checked. */
+            facteurChecks(messageId: string, options?: FacteurChecksOptions): Chainable<MessageChecks>
+            /** Visits the links of a message and yields its checks once the visit has ended. The key needs `ws:write`. */
+            facteurCheckLinks(messageId: string, options?: FacteurCheckLinksOptions): Chainable<MessageChecks>
             /** Deletes the inbox this run opened. An inbox named by `FACTEUR_INBOX` is kept. */
             facteurPurge(): Chainable<null>
             /**
@@ -85,6 +99,14 @@ export function registerFacteurCommands(): void {
     Cypress.Commands.add('facteurInbox', () => cy.task<{ id: string; domain: string | null }>(TASKS.inbox, null, { log: false }))
 
     Cypress.Commands.add('facteurMessages', () => cy.task(TASKS.messages, null, { log: false }))
+
+    Cypress.Commands.add('facteurChecks', (id: string, options: FacteurChecksOptions = {}) =>
+        cy.task<MessageChecks>(TASKS.checks, { id, ...options }, { timeout: (options.timeout ?? DEFAULT_WAIT_MS) + TASK_MARGIN_MS, log: false }),
+    )
+
+    Cypress.Commands.add('facteurCheckLinks', (id: string, options: FacteurCheckLinksOptions = {}) =>
+        cy.task<MessageChecks>(TASKS.checkLinks, { id, ...options }, { timeout: (options.timeout ?? DEFAULT_WAIT_MS) + TASK_MARGIN_MS, log: false }),
+    )
 
     Cypress.Commands.add('facteurPurge', () => cy.task(TASKS.purge, null, { log: false }))
 

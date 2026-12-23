@@ -1,0 +1,20 @@
+{
+  "name": "facteur",
+  "version": "1.0.0",
+  "description": "Read the emails and SMS your application sends during a test: codes, links, sender authentication, accessibility and broken links.",
+  "author": { "name": "Facteur", "url": "https://facteur.eu" },
+  "homepage": "https://facteur.eu",
+  "repository": "https://github.com/Aliud-Corp/facteur-sdk",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://facteur.eu/en/privacy",
+  "keywords": ["email", "testing", "otp", "mcp"],
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Facteur API key",
+      "description": "Made in Facteur, under Settings > Agents (MCP). Read only is enough unless the agent creates inboxes or checks links.",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import type { Message, Problem, SearchMessagesData } from './generated/types.gen.js'
 
 /** The codes the SDK raises itself, when no answer of the API says what went wrong. */
-export type SdkErrorCode = 'MESSAGE_NOT_RECEIVED' | 'WORKSPACE_NOT_RESOLVABLE' | 'NO_WORKSPACE_IN_REACH' | 'AUTHENTICATOR_CODE_UNCHANGED'
+export type SdkErrorCode = 'MESSAGE_NOT_RECEIVED' | 'WORKSPACE_NOT_RESOLVABLE' | 'NO_WORKSPACE_IN_REACH' | 'AUTHENTICATOR_CODE_UNCHANGED' | 'CHECKS_NOT_READY'
 
 export type FacteurErrorCode = Problem['code'] | SdkErrorCode
 
@@ -74,13 +74,14 @@ const PHRASES: Partial<Record<Problem['code'], string>> = {
         'A search criterion has a value the API cannot use: a value that is too long (the answer body gives the longest allowed), a `limit` that is not a whole number, a date that is not a date, or a boolean written otherwise than true or false. The answer body says which.',
     INBOX_NOT_FOUND: 'No such inbox, or none this key reaches. The answer is the same on purpose.',
     MESSAGE_NOT_FOUND: 'No such message, or one in a workspace this key does not reach.',
+    MESSAGE_HAS_NO_LINK: 'The message holds no link, so there is nothing to check.',
     WORKSPACE_NOT_FOUND: 'No such workspace, or none this key reaches.',
     ATTACHMENT_NOT_FOUND: 'No such attachment, or one this key does not reach.',
     ATTACHMENT_NOT_STORED:
         'The attachment was described but never kept. Read `reason` on the message that listed it: performance mode, size or storage quota.',
     ATTACHMENT_STORE_UNAVAILABLE: 'The store of the attachments did not answer, even after the retries. Try again later.',
-    INBOX_LIMIT_REACHED: 'The plan holds no more inboxes. Delete one, or change plan.',
-    WORKSPACE_LIMIT_REACHED: 'The plan holds no more workspaces.',
+    INBOX_LIMIT_REACHED: 'The contract of the organization holds no more inboxes (the Facteur plan sets no such ceiling). Delete one, or write to us.',
+    WORKSPACE_LIMIT_REACHED: 'The contract of the organization holds no more workspaces (the Facteur plan sets no such ceiling). Delete one, or write to us.',
     AUTHENTICATOR_NOT_FOUND: 'No such authenticator in this workspace, or a workspace this key does not reach. The answer is the same on purpose.',
     AUTHENTICATOR_LIMIT_REACHED: 'The workspace holds 100 authenticators, the most it may. Delete one you no longer use.',
     AUTHENTICATOR_SECRET_INVALID: 'The secret is not base32, or is not 10 to 64 bytes once decoded. Copy it whole from the enrolment page, or give its `otpauth://` text instead.',

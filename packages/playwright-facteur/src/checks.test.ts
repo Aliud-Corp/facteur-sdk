@@ -1,6 +1,6 @@
-import type { Message } from '@facteur-eu/sdk'
+import type { Message, MessageChecks } from '@facteur-eu/sdk'
 import { describe, expect, it } from 'vitest'
-import { attachmentCheck, linkCheck, otpCheck } from './checks.js'
+import { accessibilityCheck, attachmentCheck, authenticationCheck, brokenLinkCheck, linkCheck, otpCheck } from './checks.js'
 
 const parsed: Message = {
     status: 'parsed',
@@ -54,5 +54,46 @@ describe('attachmentCheck', () => {
     it('does not count an embedded image', () => {
         expect(attachmentCheck(parsed, 'logo.png').pass).toBe(false)
         expect(attachmentCheck({ status: 'parsed', inlines: parsed.inlines }).pass).toBe(false)
+    })
+})
+
+const checked: MessageChecks = {
+    state: 'done',
+    authentication: {
+        spf: { result: 'pass', domain: 'acme.test' },
+        dkim: [{ result: 'fail', domain: 'acme.test', selector: 's1', reason: 'body_changed' }],
+        dmarc: { result: 'pass', domain: 'acme.test', policy: 'reject', spfAligned: true, dkimAligned: false },
+    },
+    accessibility: { checked: true, skipped: null, issues: [] },
+    spam: null,
+    linksState: 'done',
+    links: [{ url: 'https://acme.test/', outcome: 'ok', httpStatus: 200, reason: null }],
+}
+
+describe('the checks of a message', () => {
+    it('passes on a message that is right', () => {
+        expect(authenticationCheck(checked).pass).toBe(true)
+        expect(accessibilityCheck(checked).pass).toBe(true)
+        expect(brokenLinkCheck(checked).pass).toBe(true)
+    })
+
+    it('fails on what is wrong, and names it', () => {
+        const failed = authenticationCheck({ ...checked, authentication: { ...checked.authentication!, dmarc: { ...checked.authentication!.dmarc, result: 'fail' } } })
+        expect(failed.pass).toBe(false)
+        expect(failed.message()).toContain('fail (body_changed)')
+        const image = accessibilityCheck({ ...checked, accessibility: { checked: true, skipped: null, issues: [{ rule: 'image_alt', criterion: '1.1.1', severity: 'serious', count: 2, elements: ['<img src="a.png">'] }] } })
+        expect(image.pass).toBe(false)
+        expect(image.message()).toContain('image_alt x2 (WCAG 1.1.1): <img src="a.png">')
+        const link = brokenLinkCheck({ ...checked, links: [{ url: 'https://acme.test/gone', outcome: 'broken', httpStatus: 404, reason: null }] })
+        expect(link.pass).toBe(false)
+        expect(link.message()).toContain('https://acme.test/gone (404)')
+    })
+
+    it('never passes on what nobody checked', () => {
+        const unknown: MessageChecks = { state: 'not_checked', authentication: null, accessibility: null, spam: null, linksState: 'not_requested', links: [] }
+        expect(authenticationCheck(unknown).pass).toBe(false)
+        expect(accessibilityCheck(unknown).pass).toBe(false)
+        expect(accessibilityCheck({ ...checked, accessibility: { checked: false, skipped: 'no_html', issues: [] } }).pass).toBe(false)
+        expect(brokenLinkCheck(unknown).pass).toBe(false)
     })
 })

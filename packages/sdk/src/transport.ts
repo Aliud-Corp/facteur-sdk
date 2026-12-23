@@ -12,6 +12,14 @@ export function retryAfterMs(header: string | null): number | null {
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/**
+ * A `fetch` that gives up an attempt after `ms`, its body included. It sits under {@link retrying}, so each
+ * attempt has its own limit and the pause a `Retry-After` asks for (up to a minute) does not count in it.
+ */
+export function timingOut(base: typeof fetch, ms: number): typeof fetch {
+    return (input, init) => base(new Request(input, { ...init, signal: AbortSignal.timeout(ms) }))
+}
+
 const MAX_RETRIES = 3
 
 /** The 503 answer that means "ask again": the attachment store. */

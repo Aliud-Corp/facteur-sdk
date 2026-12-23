@@ -1,5 +1,5 @@
 import { Facteur, FacteurTimeout } from '@facteur-eu/sdk'
-import type { Inbox, Message, WaitCriteria } from '@facteur-eu/sdk'
+import type { Inbox, Message, MessageChecks, WaitCriteria } from '@facteur-eu/sdk'
 import type { TimedOut } from './failure.js'
 import { TASKS } from './tasks.js'
 
@@ -21,6 +21,8 @@ export type WaitTaskArguments = { tag: string; criteria?: WaitCriteria; timeout?
 export type WaitTaskAnswer = { message: Message } | { timedOut: TimedOut }
 
 export type AuthenticatorCodeTaskArguments = { id: string; workspace?: string; minValidityMs?: number; usedCode?: string }
+
+export type CheckLinksTaskArguments = { id: string; includeOneTime?: boolean; timeout?: number }
 
 /**
  * Registers the tasks and returns the config with the key taken out of it.
@@ -94,6 +96,15 @@ export function facteurTasks(on: Cypress.PluginEvents, config: Cypress.PluginCon
         async [TASKS.messages]() {
             const one = await inbox()
             return facteur().inboxes.messages(one.id as string, { limit: 20 })
+        },
+
+        // Both wait for the checks to end, here in Node.
+        async [TASKS.checks]({ id, ...options }: { id: string; timeout?: number }): Promise<MessageChecks> {
+            return facteur().messages.checks(id, options)
+        },
+
+        async [TASKS.checkLinks]({ id, ...options }: CheckLinksTaskArguments): Promise<MessageChecks> {
+            return facteur().messages.checkLinks(id, options)
         },
 
         // A code to type now, through the one client of the run: a code it handed out is never handed out again, so a

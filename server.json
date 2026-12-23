@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "eu.facteur/facteur",
+  "title": "Facteur",
+  "description": "Read the emails and SMS your application sends during a test: codes, links and checks.",
+  "version": "1.0.0",
+  "websiteUrl": "https://facteur.eu",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.facteur.eu/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer, then an API key made in Facteur under Settings > Agents (MCP).",
+          "value": "Bearer {api_key}",
+          "isRequired": true,
+          "isSecret": true,
+          "variables": { "api_key": { "description": "The API key of Facteur.", "isRequired": true, "isSecret": true } }
+        }
+      ]
+    }
+  ]
+}

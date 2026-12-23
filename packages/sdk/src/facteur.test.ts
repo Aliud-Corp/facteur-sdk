@@ -124,7 +124,9 @@ describe('waitFor', () => {
         expect(message.id).toBe('newest')
         expect(fake.calls).toHaveBeenCalledTimes(1)
         const sent = Object.fromEntries(new URL(fake.requests[0].url).searchParams)
-        expect(Object.keys(sent).sort()).toEqual(['inbox', 'since', 'subject'])
+        expect(Object.keys(sent).sort()).toEqual(['inbox', 'limit', 'since', 'subject'])
+        // Each message carries its bodies, and the wait reads one.
+        expect(sent.limit).toBe('1')
     })
 
     it('searches again every second until a message matches', async () => {
@@ -164,6 +166,37 @@ describe('waitFor', () => {
 
         expect(message.id).toBe('after-the-limit')
         expect(asked.at(-1)).toBe(1000)
+    })
+
+    it('waits no longer than its timeout, whatever the Retry-After, and is not cut by the limit of a request', async () => {
+        const fake = fakeFetch(() => problem('RATE_LIMITED', 429, { 'retry-after': '60' }), () => json({ messages: [{ id: 'after-the-limit' }] }))
+        const started = Date.now()
+        const message = await client(fake.fetch, { timeoutMs: 50 }).messages.waitFor({ inbox: 'ib1', timeout: 300 })
+
+        expect(message.id).toBe('after-the-limit')
+        expect(Date.now() - started).toBeLessThan(5_000)
+    })
+
+    it('goes on after a network failure and a 502, 503 or 504, because a search changes nothing', async () => {
+        const { sleep } = recordedSleep()
+        const fake = fakeFetch(
+            () => Promise.reject(new TypeError('fetch failed')),
+            () => new Response('Bad gateway', { status: 502 }),
+            () => new Response('no available server', { status: 503 }),
+            () => new Response('Gateway timeout', { status: 504 }),
+            () => json({ messages: [{ id: 'after-the-outage' }] }),
+        )
+
+        expect((await client(fake.fetch, { sleep }).messages.waitFor({ inbox: 'ib1' })).id).toBe('after-the-outage')
+        expect(fake.calls).toHaveBeenCalledTimes(5)
+    })
+
+    it('raises the error of the last search when the outage outlives the wait', async () => {
+        const down = fakeFetch(() => Promise.reject(new TypeError('fetch failed')))
+        await expect(client(down.fetch).messages.waitFor({ inbox: 'ib1', timeout: 0 })).rejects.toThrow('fetch failed')
+
+        const badGateway = fakeFetch(() => new Response('Bad gateway', { status: 502 }))
+        await expect(client(badGateway.fetch).messages.waitFor({ inbox: 'ib1', timeout: 0 })).rejects.toMatchObject({ status: 502 })
     })
 
     it('rejects with a FacteurTimeout that lists what arrived instead, read from the inbox listing', async () => {
@@ -213,6 +246,20 @@ describe('retries', () => {
         await vi.advanceTimersByTimeAsync(1)
         await expect(pending).resolves.toEqual([])
         expect(fake.calls).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not count the pause of a Retry-After in the limit of a request', async () => {
+        const fake = fakeFetch(
+            () => problem('RATE_LIMITED', 429, { 'retry-after': '0.2' }),
+            // As the real `fetch` does, an aborted request is not answered.
+            (request) => (request.signal.aborted ? Promise.reject(request.signal.reason) : json([])),
+        )
+        await expect(client(fake.fetch, { timeoutMs: 50 }).inboxes.list()).resolves.toEqual([])
+    })
+
+    it('gives up a request without an answer after its limit', async () => {
+        const fake = fakeFetch((request) => new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(request.signal.reason))))
+        await expect(client(fake.fetch, { timeoutMs: 20 }).inboxes.list()).rejects.toMatchObject({ name: 'TimeoutError' })
     })
 
     it('retries a 503 ATTACHMENT_STORE_UNAVAILABLE', async () => {
@@ -465,5 +512,52 @@ describe('addressFor', () => {
     it('refuses an SMS inbox', () => {
         expect(() => addressFor({ channel: 'sms' }, 'x')).toThrow(TypeError)
         expect(() => addressFor({ channel: 'sms', domain: 'd.example' }, 'x')).toThrow(TypeError)
+    })
+})
+
+describe('the checks of a message', () => {
+    const noSleep = { sleep: async () => undefined }
+
+    it('reads again while they are pending, and returns them once they have ended', async () => {
+        const fake = fakeFetch(() => json({ state: 'pending' }), () => json({ state: 'done' }))
+
+        expect((await client(fake.fetch, noSleep).messages.checks('m1')).state).toBe('done')
+        expect(fake.requests.map((one) => new URL(one.url).pathname)).toEqual(['/messages/m1/checks', '/messages/m1/checks'])
+    })
+
+    it('goes on reading through a short outage', async () => {
+        const fake = fakeFetch(() => new Response('Bad gateway', { status: 502 }), () => json({ messageId: 'm1', state: 'done', linksState: 'not_requested', links: [] }))
+        expect((await client(fake.fetch, noSleep).messages.checks('m1')).state).toBe('done')
+    })
+
+    it('rejects instead of returning checks that never ended, and reads once with a timeout of 0', async () => {
+        const fake = fakeFetch(() => json({ state: 'pending' }))
+
+        await expect(client(fake.fetch, { pollIntervalMs: 1 }).messages.checks('m1', { timeout: 5 })).rejects.toMatchObject({ code: 'CHECKS_NOT_READY' })
+        expect((await client(fake.fetch, noSleep).messages.checks('m1', { timeout: 0 })).state).toBe('pending')
+    })
+
+    it('asks for the visit of the links, the personal ones left out by default, then waits for its end', async () => {
+        const bodies: unknown[] = []
+        const fake = fakeFetch(
+            async (request) => {
+                bodies.push(await request.json())
+                return json({ state: 'done', linksState: 'pending' }, 202)
+            },
+            () => json({ state: 'done', linksState: 'pending' }),
+            () => json({ state: 'done', linksState: 'done', links: [{ url: 'https://a.test/', outcome: 'broken', httpStatus: 404, reason: null }] }),
+        )
+
+        const checks = await client(fake.fetch, noSleep).messages.checkLinks('m1')
+
+        expect(bodies).toEqual([{ includeOneTime: false }])
+        expect(fake.requests.map((one) => `${one.method} ${new URL(one.url).pathname}`)).toEqual(['POST /messages/m1/link-checks', 'GET /messages/m1/checks', 'GET /messages/m1/checks'])
+        expect(checks.links?.[0]?.outcome).toBe('broken')
+    })
+
+    it('rejects a visit that did not end', async () => {
+        const fake = fakeFetch(() => json({ linksState: 'failed' }))
+
+        await expect(client(fake.fetch, noSleep).messages.checkLinks('m1')).rejects.toMatchObject({ code: 'CHECKS_NOT_READY' })
     })
 })

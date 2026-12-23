@@ -70,6 +70,8 @@ describe('sign up', () => {
 | `cy.facteurWaitFor(criteria?)` | The first mail sent to this address that matches. The criteria are the SDK's: `subject`, `body`, `sentFrom`, `otp`, `attachmentName`... plus `timeout` in milliseconds, 30 seconds by default. The plugin searches every second until the mail is there. |
 | `cy.facteurMessages()` | The last messages of the whole inbox, whatever their address. |
 | `cy.facteurInbox()` | The inbox this run uses: its id and the domain it receives at. |
+| `cy.facteurChecks(messageId, options?)` | Who sent the message (SPF, DKIM, DMARC) and its accessibility mistakes, once they are checked. |
+| `cy.facteurCheckLinks(messageId, options?)` | The same checks after a visit of the links. The key needs `ws:write`. |
 | `cy.facteurPurge()` | Deletes the inbox the plugin opened. |
 | `cy.facteurAuthenticatorCode(id, options?)` | A code to type now, from an authenticator Facteur keeps (see "Type a two-factor code"). |
 
@@ -79,6 +81,17 @@ When the mail does not come, the failure says what did arrive:
 No message matched {"subject":"Your invoice"} at ...+<tag>@<id>.inbox.facteur.eu.
 Waited 3s. What did arrive: test+<tag>@<id>.inbox.facteur.eu, "Welcome" (parsed).
 ```
+
+## Check the message itself
+
+```js
+cy.facteurWaitFor({ subject: 'Welcome' }).then((message) => {
+    cy.facteurChecks(message.id).its('accessibility.issues').should('be.empty')
+    cy.facteurCheckLinks(message.id).then(({ links }) => expect(links.filter((link) => link.outcome === 'broken')).to.be.empty)
+})
+```
+
+A visit is a click: links that look made for one person (a confirmation, an unsubscription) are skipped unless you pass `{ includeOneTime: true }`. An empty list of accessibility issues does not prove conformance to WCAG: the rules find a part of the mistakes.
 
 ## Type a two-factor code
 

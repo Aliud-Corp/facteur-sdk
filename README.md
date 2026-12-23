@@ -28,6 +28,15 @@ The test needs no sleep loop and no regular expression to pull a code out of an 
 
 Each folder has its own README.
 
+## The plugin for Claude Code
+
+[`packages/agent-plugin`](packages/agent-plugin) lets Claude Code read your test emails through the Facteur MCP server. It is not an npm package:
+
+```sh
+claude plugin marketplace add https://github.com/Aliud-Corp/facteur-sdk
+claude plugin install facteur@facteur
+```
+
 ## Getting started
 
 ```sh
@@ -39,7 +48,7 @@ Create an account and an API key at [facteur.eu](https://facteur.eu). The API re
 
 ## About this repository
 
-This repository publishes the packages and nothing else. The product is developed elsewhere, and each release replaces the whole tree here, so the history is one commit per release. Issues are read here. A pull request is welcome and is carried over by hand, which is slower than a merge button.
+This repository publishes the packages and the plugin, and nothing else. The product is developed elsewhere, and each release replaces the whole tree here, so the history is one commit per release. Issues are read here. A pull request is welcome and is carried over by hand, which is slower than a merge button.
 
 Packages are published from this repository by the `publish` workflow, started by hand for one package at a time. npm records this repository and that workflow as the origin of each version (provenance), and no long-lived token exists.
 

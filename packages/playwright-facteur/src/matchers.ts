@@ -1,8 +1,8 @@
-import type { Message } from '@facteur-eu/sdk'
+import type { Message, MessageChecks } from '@facteur-eu/sdk'
 import { FacteurTimeout } from '@facteur-eu/sdk'
 import { expect as base } from '@playwright/test'
 import type { ExpectMatcherState, MatcherReturnType } from '@playwright/test'
-import { attachmentCheck, linkCheck, otpCheck } from './checks.js'
+import { accessibilityCheck, attachmentCheck, authenticationCheck, brokenLinkCheck, linkCheck, otpCheck } from './checks.js'
 import type { ReceiveCriteria, TestInbox } from './fixtures.js'
 
 function isInbox(subject: Message | TestInbox): subject is TestInbox {
@@ -70,5 +70,20 @@ export const expect = base.extend({
     /** `expect(message).toHaveAttachment('invoice.pdf')`, or any attachment without a name. An embedded image is not one. */
     toHaveAttachment(this: ExpectMatcherState, subject: Message | TestInbox, fileName?: string): MatcherReturnType {
         return withMessage(subject, 'toHaveAttachment', (message) => attachmentCheck(message, fileName))
+    },
+
+    /** `expect(await facteur.messages.checks(message.id!)).toPassAuthentication()`: DMARC passes for the sender. An unknown fails. */
+    toPassAuthentication(this: ExpectMatcherState, checks: MessageChecks): MatcherReturnType {
+        return { name: 'toPassAuthentication', ...authenticationCheck(checks) }
+    },
+
+    /** `expect(checks).toHaveNoAccessibilityIssue()`: none of the rules found a mistake. It does not prove conformance to WCAG. */
+    toHaveNoAccessibilityIssue(this: ExpectMatcherState, checks: MessageChecks): MatcherReturnType {
+        return { name: 'toHaveNoAccessibilityIssue', ...accessibilityCheck(checks) }
+    },
+
+    /** `expect(await facteur.messages.checkLinks(message.id!)).toHaveNoBrokenLink()`. A link out of reach is not a broken one. */
+    toHaveNoBrokenLink(this: ExpectMatcherState, checks: MessageChecks): MatcherReturnType {
+        return { name: 'toHaveNoBrokenLink', ...brokenLinkCheck(checks) }
     },
 })

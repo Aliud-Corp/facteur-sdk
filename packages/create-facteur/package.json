@@ -1,6 +1,6 @@
 {
     "name": "create-facteur",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "description": "Write your first Facteur email test: npm create facteur asks two questions and writes a Playwright or Cypress test that receives a mail.",
     "license": "MIT",
     "type": "module",

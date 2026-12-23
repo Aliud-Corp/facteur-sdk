@@ -13,7 +13,7 @@ describe('registerFacteurCommands', () => {
 
         registerFacteurCommands()
 
-        expect(add.mock.calls.map((call) => call[0]).sort()).toEqual(['facteurAddress', 'facteurAuthenticatorCode', 'facteurInbox', 'facteurMessages', 'facteurPurge', 'facteurWaitFor'])
+        expect(add.mock.calls.map((call) => call[0]).sort()).toEqual(['facteurAddress', 'facteurAuthenticatorCode', 'facteurCheckLinks', 'facteurChecks', 'facteurInbox', 'facteurMessages', 'facteurPurge', 'facteurWaitFor'])
     })
 
     it('reads the code of an authenticator through its task, with time to wait for the next window', () => {

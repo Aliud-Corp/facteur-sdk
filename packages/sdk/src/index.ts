@@ -1,5 +1,5 @@
 export { Facteur } from './facteur.js'
-export type { CreateInboxInput, FacteurOptions, FreshCodeOptions, WaitForCriteria } from './facteur.js'
+export type { CheckLinksOptions, ChecksOptions, CreateInboxInput, FacteurOptions, FreshCodeOptions, WaitForCriteria } from './facteur.js'
 export { FacteurError, FacteurTimeout } from './errors.js'
 export type { FacteurErrorCode, SdkErrorCode, SearchCriteria, WaitCriteria } from './errors.js'
 export { addressFor } from './address.js'
@@ -15,6 +15,7 @@ export type {
     ExtractorTrialTryExtractorRequest,
     Inbox,
     Message,
+    MessageChecks,
     MessagePage,
     Problem,
     Workspace,

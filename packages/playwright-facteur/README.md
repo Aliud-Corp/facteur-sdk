@@ -42,7 +42,7 @@ test('signs up with a confirmation code', async ({ page, inbox }) => {
 | Fixture | Scope | What it is |
 | --- | --- | --- |
 | `inbox` | test | The inbox seen through the address of this test. |
-| `facteurInbox` | worker | The inbox of the worker. `FACTEUR_INBOX` names an existing one, which is what a plan with a single inbox needs. Without it, each worker opens an inbox (in `FACTEUR_WORKSPACE`, or in the default workspace if the key may read the organization) and deletes it when the worker ends. |
+| `facteurInbox` | worker | The inbox of the worker. `FACTEUR_INBOX` names an existing one, so every worker reuses it instead of opening its own. Without it, each worker opens an inbox (in `FACTEUR_WORKSPACE`, or in the default workspace if the key may read the organization) and deletes it when the worker ends. |
 | `authenticators` | test | The codes of the authenticators Facteur keeps: `authenticators.code(id)` returns a code to type now. |
 | `facteur` | worker | The `Facteur` client of the SDK, with the key from `FACTEUR_API_KEY` and the address from `FACTEUR_BASE_URL`. |
 
@@ -95,9 +95,30 @@ Each matcher takes a message or an inbox. With an inbox, it reads `inbox.latest`
 | Matcher | Passes when |
 | --- | --- |
 | `toReceiveEmail(criteria?)` | A message matching the criteria reaches the address of the test. |
-| `toHaveOtp(code?)` | The message carries a one-time code, or this one. A message refused for want of plan fails with a message that says so. |
+| `toHaveOtp(code?)` | The message carries a one-time code, or this one. A message refused at reception (`quota_exceeded`, for instance once the welcome pack is used up) fails with a message that says so. |
 | `toHaveLinkTo(text)` | A link of the message contains the text. Links are strings. |
 | `toHaveAttachment(fileName?)` | The message has an attachment, or one with this name. Embedded images such as a signature logo do not count. |
+
+## Check the message itself
+
+Facteur checks each email it receives: who sent it (SPF, DKIM, DMARC) and the accessibility of its HTML. It visits the links when you ask. Read the checks with the `facteur` fixture, then assert:
+
+```ts
+test('the welcome email is right', async ({ facteur, inbox }) => {
+    const message = await inbox.waitFor({ subject: 'Welcome' })
+
+    expect(await facteur.messages.checks(message.id!)).toHaveNoAccessibilityIssue()
+    expect(await facteur.messages.checkLinks(message.id!)).toHaveNoBrokenLink()
+})
+```
+
+| Matcher | Passes when |
+| --- | --- |
+| `toPassAuthentication()` | DMARC passes for the domain of the sender. A test environment often sends unsigned mail: use it where the mail is signed. |
+| `toHaveNoAccessibilityIssue()` | No rule found a mistake. The rules find a part of the mistakes, so this does not prove conformance to WCAG. |
+| `toHaveNoBrokenLink()` | The links were visited and none is broken. A link Facteur cannot reach, behind a VPN for example, is not broken. |
+
+Checks that could not be made fail these matchers. A visit is a click: links that look made for one person (a confirmation, an unsubscription) are skipped unless you pass `{ includeOneTime: true }`. `checkLinks` needs a key with `ws:write`.
 
 ## The report
 

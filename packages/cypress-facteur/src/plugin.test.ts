@@ -6,6 +6,8 @@ const sdk = vi.hoisted(() => ({
     remove: vi.fn(async () => undefined),
     get: vi.fn(),
     waitFor: vi.fn(),
+    checks: vi.fn(async () => ({ state: 'done' })),
+    checkLinks: vi.fn(async () => ({ linksState: 'done' })),
     freshCode: vi.fn(async () => '123456'),
     options: [] as unknown[],
 }))
@@ -14,7 +16,7 @@ vi.mock('@facteur-eu/sdk', async (original) => {
     const real = await original<typeof import('@facteur-eu/sdk')>()
     class Facteur {
         inboxes = { list: sdk.list, create: sdk.create, delete: sdk.remove, messages: vi.fn() }
-        messages = { waitFor: sdk.waitFor, get: sdk.get }
+        messages = { waitFor: sdk.waitFor, get: sdk.get, checks: sdk.checks, checkLinks: sdk.checkLinks }
         authenticators = { freshCode: sdk.freshCode }
         constructor(options: unknown) {
             sdk.options.push(options)
@@ -139,5 +141,17 @@ describe('facteurTasks', () => {
         await named.tasks[TASKS.inbox]?.()
         await named.tasks[TASKS.purge]?.()
         expect(sdk.remove).not.toHaveBeenCalled()
+    })
+})
+
+describe('the checks of a message', () => {
+    it('reads them and starts the visit of the links through the SDK, and opens no inbox', async () => {
+        const { tasks } = register({ FACTEUR_API_KEY: 'fk_secret' })
+
+        expect(await tasks[TASKS.checks]?.({ id: 'm1', timeout: 5_000 })).toEqual({ state: 'done' })
+        expect(sdk.checks).toHaveBeenCalledWith('m1', { timeout: 5_000 })
+        expect(await tasks[TASKS.checkLinks]?.({ id: 'm1', includeOneTime: true })).toEqual({ linksState: 'done' })
+        expect(sdk.checkLinks).toHaveBeenCalledWith('m1', { includeOneTime: true })
+        expect(sdk.create).not.toHaveBeenCalled()
     })
 })
